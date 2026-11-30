@@ -46,22 +46,22 @@ function NewAsset() {
   }
 
   return (
-    <div className="max-w-xl space-y-4">
-      <Link to="/assets" className="text-sm text-muted-foreground hover:text-foreground">← Assets</Link>
-      <h1 className="text-xl font-semibold">Register asset</h1>
-      <form onSubmit={submit} className="space-y-4 rounded-md border bg-card p-4">
+    <div className="max-w-xl space-y-6">
+      <Link to="/assets" className="font-mono text-xs text-muted-foreground hover:text-foreground">← Assets</Link>
+      <h1 className="font-mono text-[22px] font-bold leading-7 tracking-tight">Register asset</h1>
+      <form onSubmit={submit} className="space-y-4 rounded-md border-2 bg-card p-6 brutal-shadow">
         <div className="space-y-1.5"><Label htmlFor="name">Name (required)</Label><Input id="name" value={name} onChange={(e) => { setName(e.target.value); setError(null); }} /></div>
         <div className="space-y-1.5"><Label htmlFor="owner-name">Owner name (optional)</Label><Input id="owner-name" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} /></div>
         <div className="space-y-1.5"><Label htmlFor="owner-email">Owner email (optional)</Label><Input id="owner-email" type="text" placeholder="team@example.com" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} /></div>
         <div className="space-y-1.5">
           <Label htmlFor="crit">Criticality</Label>
-          <select id="crit" className="h-9 w-full rounded-md border border-input bg-card px-2 text-sm" value={criticality} onChange={(e) => setCriticality(e.target.value as Criticality)}>
+          <select id="crit" className="h-10 w-full rounded-md border-2 border-input bg-card px-3 font-mono text-sm" value={criticality} onChange={(e) => setCriticality(e.target.value as Criticality)}>
             {(["low", "medium", "high", "critical"] as const).map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </div>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={internetFacing} onChange={(e) => setInternetFacing(e.target.checked)} /> Internet-facing</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-brand" checked={internetFacing} onChange={(e) => setInternetFacing(e.target.checked)} /> Internet-facing</label>
         <div className="space-y-1.5"><Label htmlFor="repo">Repository URL</Label><Input id="repo" type="text" placeholder="https://github.com/owner/repo" value={repositoryUrl} onChange={(e) => { setRepositoryUrl(e.target.value); setError(null); }} /></div>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-sm font-medium text-destructive">{error}</p>}
         <Button type="submit">Register</Button>
       </form>
     </div>

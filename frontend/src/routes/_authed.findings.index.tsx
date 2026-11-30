@@ -16,7 +16,7 @@ export const Route = createFileRoute("/_authed/findings/")({
   component: Findings,
 });
 
-const sel = "h-9 rounded-md border border-input bg-card px-2 text-sm";
+const sel = "h-10 rounded-md border-2 border-input bg-card px-3 font-mono text-xs";
 
 function Findings() {
   const { data, isLoading } = useQuery({ queryKey: ["findings"], queryFn: () => services.listFindings() });
@@ -29,11 +29,11 @@ function Findings() {
   const visible = findings.filter((f) => (asset === "all" || f.asset.name === asset) && (status === "all" || f.status === status));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">Findings</h1>
-          <p className="text-sm text-muted-foreground">Ranked by priority tier, P1 highest.</p>
+          <h1 className="font-mono text-[22px] font-bold leading-7 tracking-tight">Findings</h1>
+          <p className="text-[13px] text-muted-foreground">Ranked by priority tier, P1 highest.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <select aria-label="Filter by asset" className={sel} value={asset} onChange={(e) => setAsset(e.target.value)}>
@@ -44,12 +44,12 @@ function Findings() {
             <option value="all">All statuses</option>
             {(Object.keys(STATUS_LABEL) as FindingStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
           </select>
-          <label className="flex items-center gap-1.5">
-            <input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} /> Group by asset
+          <label className="flex items-center gap-1.5 font-mono text-xs">
+            <input type="checkbox" className="size-4 accent-brand" checked={group} onChange={(e) => setGroup(e.target.checked)} /> Group by asset
           </label>
         </div>
       </div>
-      {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : <FindingsTable findings={visible} groupByAsset={group} />}
+      {isLoading ? <p className="font-mono text-xs text-muted-foreground">Loading…</p> : <FindingsTable findings={visible} groupByAsset={group} />}
     </div>
   );
 }

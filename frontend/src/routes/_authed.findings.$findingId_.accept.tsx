@@ -45,25 +45,25 @@ function Accept() {
   }
 
   return (
-    <div className="max-w-xl space-y-4">
-      <Link to="/findings/$findingId" params={{ findingId }} className="text-sm text-muted-foreground hover:text-foreground">← Back to finding</Link>
-      <h1 className="text-xl font-semibold">Accept risk</h1>
+    <div className="max-w-xl space-y-6">
+      <Link to="/findings/$findingId" params={{ findingId }} className="font-mono text-xs text-muted-foreground hover:text-foreground">← Back to finding</Link>
+      <h1 className="font-mono text-[22px] font-bold leading-7 tracking-tight">Accept risk</h1>
       {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p>
         : loadError || !f ? (
           <p role="alert">
             {loadError instanceof ServiceError ? loadError.message : "Something went wrong."}{" "}
-            <Link to="/findings" className="text-primary underline">Back to findings</Link>
+            <Link to="/findings" className="font-semibold underline">Back to findings</Link>
           </p>
         ) : f.status !== "open" ? (
           <p className="text-sm text-muted-foreground">Only open findings can be risk accepted.</p>
         ) : (
-          <form onSubmit={submit} className="space-y-3 rounded-md border bg-card p-4">
+          <form onSubmit={submit} className="space-y-4 rounded-md border-2 bg-card p-6 brutal-shadow">
             <p className="text-sm"><span className="font-mono">{f.package}@{formatVersions(f.dependencies)}</span> on {f.asset.name} · {f.vulnerabilityId}</p>
             <div className="space-y-1.5">
               <Label htmlFor="reason">Reason (required)</Label>
               <Textarea id="reason" rows={4} value={reason} onChange={(e) => { setReason(e.target.value); setError(null); }} />
             </div>
-            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            {error && <p role="alert" className="text-sm font-medium text-destructive">{error}</p>}
             <Button type="submit" disabled={busy}>Accept risk</Button>
           </form>
         )}
