@@ -1,25 +1,26 @@
 import { Link } from "@tanstack/react-router";
+import { EmptyState } from "./EmptyState";
 import type { FindingWithAsset } from "@/services/types";
 import { Flag, KevFlag, StatusBadge, TierBadge, formatEpss, formatVersions } from "./Badges";
 
 function Row({ f }: { f: FindingWithAsset }) {
   const withdrawn = f.status === "withdrawn";
   return (
-    <tr data-testid="finding-row" data-id={f.id} className={withdrawn ? "bg-muted/60 text-muted-foreground" : "hover:bg-muted/40"}>
-      <td className="px-3 py-2 align-top"><TierBadge tier={f.tier} /></td>
-      <td className="px-3 py-2 align-top">{f.asset.name}</td>
-      <td className="px-3 py-2 align-top">
-        <Link to="/findings/$findingId" params={{ findingId: f.id }} className="font-mono text-primary underline-offset-2 hover:underline">
+    <tr data-testid="finding-row" data-id={f.id} className={withdrawn ? "bg-muted/60 text-muted-foreground" : "hover:bg-muted/60"}>
+      <td className="px-4 py-3 align-top"><TierBadge tier={f.tier} /></td>
+      <td className="px-4 py-3 align-top">{f.asset.name}</td>
+      <td className="px-4 py-3 align-top">
+        <Link to="/findings/$findingId" params={{ findingId: f.id }} className="font-mono font-semibold underline decoration-2 underline-offset-2 hover:bg-primary hover:text-primary-foreground">
           {f.package}
         </Link>
         <div className="font-mono text-xs text-muted-foreground">{f.ecosystem} · {formatVersions(f.dependencies)}</div>
         <div className="font-mono text-xs text-muted-foreground">{f.vulnerabilityId}</div>
       </td>
-      <td className="px-3 py-2 align-top">
+      <td className="px-4 py-3 align-top">
         <StatusBadge status={f.status} />
         {withdrawn && <div className="mt-1 text-xs">left its feed</div>}
       </td>
-      <td className="px-3 py-2 align-top">
+      <td className="px-4 py-3 align-top">
         <div className="flex flex-wrap gap-1">
           <KevFlag kev={f.kev} stale={f.kevStale} />
           <Flag>{formatEpss(f.epss)}{f.epssStale ? " (stale)" : ""}</Flag>
@@ -37,18 +38,18 @@ function Row({ f }: { f: FindingWithAsset }) {
 
 function Table({ rows }: { rows: FindingWithAsset[] }) {
   return (
-    <div className="overflow-x-auto rounded-md border bg-card">
+    <div className="overflow-x-auto rounded-md border-2 bg-card brutal-shadow">
       <table className="w-full text-sm">
-        <thead className="bg-muted text-left text-xs uppercase tracking-wide text-muted-foreground">
+        <thead className="border-b-2 bg-secondary text-left font-mono text-xs">
           <tr>
-            <th className="px-3 py-2">Tier</th>
-            <th className="px-3 py-2">Asset</th>
-            <th className="px-3 py-2">Package</th>
-            <th className="px-3 py-2">Status</th>
-            <th className="px-3 py-2">Why it ranks here</th>
+            <th className="px-4 py-3">Tier</th>
+            <th className="px-4 py-3">Asset</th>
+            <th className="px-4 py-3">Package</th>
+            <th className="px-4 py-3">Status</th>
+            <th className="px-4 py-3">Why it ranks here</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-border">
+        <tbody className="divide-y-2 divide-border">
           {rows.map((f) => <Row key={f.id} f={f} />)}
         </tbody>
       </table>
@@ -60,10 +61,9 @@ function Table({ rows }: { rows: FindingWithAsset[] }) {
 export function FindingsTable({ findings, groupByAsset = false }: { findings: FindingWithAsset[]; groupByAsset?: boolean }) {
   if (findings.length === 0) {
     return (
-      <div className="rounded-md border border-dashed bg-card p-10 text-center">
-        <p className="font-medium">No findings</p>
-        <p className="text-sm text-muted-foreground">Nothing matches the current filters.</p>
-      </div>
+      <EmptyState image="/empty-no-results.svg" title="No findings">
+        Nothing matches the current filters.
+      </EmptyState>
     );
   }
   if (!groupByAsset) return <Table rows={findings} />;

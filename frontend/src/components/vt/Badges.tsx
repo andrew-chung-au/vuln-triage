@@ -3,29 +3,29 @@ import { STATUS_LABEL, type Dependency, type FindingStatus, type KevValue, type 
 
 const tierClass: Record<Tier, string> = {
   P1: "bg-tier-p1 text-tier-foreground",
-  P2: "bg-tier-p2 text-tier-foreground",
-  P3: "bg-tier-p3 text-foreground",
-  P4: "bg-tier-p4 text-foreground",
+  P2: "bg-tier-p2 text-black",
+  P3: "bg-tier-p3 text-black",
+  P4: "bg-tier-p4 text-tier-foreground",
 };
 
 export function TierBadge({ tier }: { tier: Tier }) {
   return (
-    <span data-testid="tier" className={cn("inline-flex min-w-9 justify-center rounded px-1.5 py-0.5 font-mono text-xs font-bold", tierClass[tier])}>
+    <span data-testid="tier" className={cn("inline-flex min-w-9 justify-center rounded-sm border-2 border-border px-1.5 py-0.5 font-mono text-xs font-extrabold", tierClass[tier])}>
       {tier}
     </span>
   );
 }
 
 const statusClass: Record<FindingStatus, string> = {
-  open: "border-foreground/30",
-  "risk accepted": "border-warning bg-warning/15",
-  fixed: "border-success bg-success/15",
+  open: "border-border bg-card",
+  "risk accepted": "border-border bg-warning text-black",
+  fixed: "border-border bg-success text-black",
   withdrawn: "border-dashed border-muted-foreground text-muted-foreground line-through",
 };
 
 export function StatusBadge({ status }: { status: FindingStatus }) {
   return (
-    <span className={cn("inline-flex rounded border px-1.5 py-0.5 text-xs font-medium", statusClass[status])}>
+    <span className={cn("inline-flex rounded-sm border-2 px-1.5 py-0.5 font-mono text-xs font-semibold", statusClass[status])}>
       {STATUS_LABEL[status]}
     </span>
   );
@@ -34,11 +34,11 @@ export function StatusBadge({ status }: { status: FindingStatus }) {
 export function Flag({ children, tone = "default" }: { children: React.ReactNode; tone?: "default" | "danger" | "warning" | "muted" }) {
   const tones = {
     default: "bg-secondary text-secondary-foreground",
-    danger: "bg-destructive/15 text-destructive",
-    warning: "bg-warning/20 text-foreground",
+    danger: "bg-destructive text-destructive-foreground",
+    warning: "bg-warning-soft text-warning-soft-foreground ring-1 ring-warning",
     muted: "bg-muted text-muted-foreground",
   };
-  return <span className={cn("inline-flex rounded px-1.5 py-0.5 text-xs font-medium", tones[tone])}>{children}</span>;
+  return <span className={cn("inline-flex rounded-sm px-1.5 py-0.5 font-mono text-xs font-medium", tones[tone])}>{children}</span>;
 }
 
 /** KEV renders straight from the contract's KevValue; only "KEV: listed" is a danger. */

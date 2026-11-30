@@ -20,8 +20,8 @@ export const Route = createFileRoute("/_authed/findings/$findingId")({
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="space-y-2">
-      <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h2>
+    <section className="space-y-3 rounded-md border-2 bg-card p-5 brutal-shadow">
+      <h2 className="font-mono text-base font-bold tracking-tight">{title}</h2>
       {children}
     </section>
   );
@@ -34,16 +34,16 @@ function Detail() {
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (error || !f) {
     const message = error instanceof ServiceError ? error.message : "Something went wrong.";
-    return <p>{message} <Link to="/findings" className="text-primary underline">Back to findings</Link></p>;
+    return <p>{message} <Link to="/findings" className="font-semibold underline">Back to findings</Link></p>;
   }
 
   return (
     <div className="space-y-6">
-      <Link to="/findings" className="text-sm text-muted-foreground hover:text-foreground">← Findings</Link>
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <Link to="/findings" className="font-mono text-xs text-muted-foreground hover:text-foreground">← Findings</Link>
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b-2 pb-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2"><TierBadge tier={f.tier} /><StatusBadge status={f.status} /></div>
-          <h1 className="font-mono text-xl font-semibold">{f.package}</h1>
+          <h1 className="font-mono text-[22px] font-bold leading-7 tracking-tight">{f.package}</h1>
           <p className="text-sm text-muted-foreground">{f.ecosystem} · on {f.asset.name}</p>
         </div>
         {f.status === "open" && (
@@ -62,7 +62,7 @@ function Detail() {
           ) : <p className="text-sm text-muted-foreground">No aliases</p>}
         </Section>
         <Section title="Dependencies">
-          <ul data-testid="dependencies" className="divide-y divide-border rounded-md border text-sm">
+          <ul data-testid="dependencies" className="divide-y divide-border/40 rounded-md border-2 text-sm">
             {f.dependencies.map((d, i) => (
               <li key={i} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                 <span className="font-mono">{f.package}@{d.version ?? "version unknown"}</span>
@@ -107,21 +107,21 @@ function Detail() {
 
       <Section title="Brief">
         {f.briefStatus === "available" && f.brief ? (
-          <div className="space-y-2 rounded-md border bg-card p-4 text-sm">
+          <div className="space-y-2 text-sm">
             <p className="font-medium">{f.brief.summary}</p>
             <p><span className="text-muted-foreground">Impact: </span>{f.brief.impact}</p>
             <p><span className="text-muted-foreground">Remediation: </span>{f.brief.remediation}</p>
             <p><span className="text-muted-foreground">Fix version: </span>{f.brief.fixVersion ?? "none"}</p>
-            <p><span className="text-muted-foreground">Advisory: </span><a href={f.brief.referenceLink} target="_blank" rel="noreferrer" className="break-all text-primary underline">{f.brief.referenceLink}</a></p>
+            <p><span className="text-muted-foreground">Advisory: </span><a href={f.brief.referenceLink} target="_blank" rel="noreferrer" className="break-all font-semibold underline">{f.brief.referenceLink}</a></p>
           </div>
         ) : f.briefStatus === "pending" ? (
-          <div className="space-y-2 rounded-md border bg-card p-4 text-sm" data-testid="brief-pending">
+          <div className="space-y-2 text-sm" data-testid="brief-pending">
             <Flag>brief pending</Flag>
             <p className="text-muted-foreground">The brief has not been generated yet. Check back after the next scan.</p>
             <p className="text-muted-foreground">Package {f.package} {formatVersions(f.dependencies)} · {f.vulnerabilityId}</p>
           </div>
         ) : (
-          <div className="space-y-2 rounded-md border bg-card p-4 text-sm" data-testid="brief-unavailable">
+          <div className="space-y-2 text-sm" data-testid="brief-unavailable">
             <Flag tone="warning">brief unavailable</Flag>
             <p className="text-muted-foreground">Package {f.package} {formatVersions(f.dependencies)} · {f.vulnerabilityId}</p>
           </div>

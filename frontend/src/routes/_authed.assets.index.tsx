@@ -45,23 +45,23 @@ function Assets() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div className="flex items-end justify-between">
-        <h1 className="text-xl font-semibold">Assets</h1>
+        <h1 className="font-mono text-[22px] font-bold leading-7 tracking-tight">Assets</h1>
         <Button asChild><Link to="/assets/new">Register asset</Link></Button>
       </div>
-      <div className="overflow-x-auto rounded-md border bg-card">
+      <div className="overflow-x-auto rounded-md border-2 bg-card brutal-shadow">
         <table className="w-full text-sm">
-          <thead className="bg-muted text-left text-xs uppercase text-muted-foreground">
-            <tr><th className="px-3 py-2">Name</th><th className="px-3 py-2">Owner</th><th className="px-3 py-2">Criticality</th><th className="px-3 py-2">Internet-facing</th><th className="px-3 py-2">Scan</th><th className="px-3 py-2">Findings</th><th className="px-3 py-2">Actions</th></tr>
+          <thead className="border-b-2 bg-secondary text-left font-mono text-xs">
+            <tr><th className="px-4 py-3">Name</th><th className="px-4 py-3">Owner</th><th className="px-4 py-3">Criticality</th><th className="px-4 py-3">Internet-facing</th><th className="px-4 py-3">Scan</th><th className="px-4 py-3">Findings</th><th className="px-4 py-3">Actions</th></tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <tbody className="divide-y-2 divide-border">
             {assets.data?.map((a) => {
               const n = counts.get(a.id) ?? 0;
               return (
-                <tr key={a.id}>
-                  <td className="px-3 py-2 font-mono">{a.name}</td>
-                  <td className="px-3 py-2" data-testid={`asset-owner-${a.id}`}>
+                <tr key={a.id} className={isOwnerless(a) ? "bg-warning-soft/50" : undefined}>
+                  <td className="px-4 py-3 font-mono">{a.name}</td>
+                  <td className="px-4 py-3" data-testid={`asset-owner-${a.id}`}>
                     {isOwnerless(a) ? <Flag tone="warning">ownerless</Flag> : (
                       <span>
                         <span>{a.ownerName ?? "—"}</span>
@@ -69,9 +69,9 @@ function Assets() {
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-2">{a.criticality}</td>
-                  <td className="px-3 py-2">{a.internetFacing ? "yes" : "no"}</td>
-                  <td className="px-3 py-2" data-testid={`asset-scan-${a.id}`}>
+                  <td className="px-4 py-3">{a.criticality}</td>
+                  <td className="px-4 py-3">{a.internetFacing ? "yes" : "no"}</td>
+                  <td className="px-4 py-3" data-testid={`asset-scan-${a.id}`}>
                     <Flag tone={SCAN_TONE[a.scanStatus]}>{a.scanStatus}</Flag>
                     {a.scanFailureReason && <span className="block text-xs text-muted-foreground">{a.scanFailureReason}</span>}
                     {a.scanWarnings.length > 0 && (
@@ -81,8 +81,8 @@ function Assets() {
                     )}
                     <span className="block text-xs text-muted-foreground">{a.lastScanAt ? `Last scan ${formatDate(a.lastScanAt)}` : "Never scanned"}</span>
                   </td>
-                  <td className="px-3 py-2">{n === 0 ? "none" : `${n} finding${n > 1 ? "s" : ""}`}</td>
-                  <td className="px-3 py-2">
+                  <td className="px-4 py-3">{n === 0 ? "none" : `${n} finding${n > 1 ? "s" : ""}`}</td>
+                  <td className="px-4 py-3">
                     <Button variant="outline" size="sm" onClick={() => reScan(a.id)} aria-label={`Re-scan ${a.name}`}>Re-scan</Button>
                     {notice[a.id] && (
                       <p role={notice[a.id]!.ok ? "status" : "alert"} className={notice[a.id]!.ok ? "mt-1 text-xs text-muted-foreground" : "mt-1 text-xs text-destructive"}>

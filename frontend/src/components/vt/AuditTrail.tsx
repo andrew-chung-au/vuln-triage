@@ -13,19 +13,19 @@ export function AuditTrail({ entries }: { entries: AuditEntry[] }) {
   if (entries.length === 0) return <p className="text-sm text-muted-foreground">No changes recorded.</p>;
 
   return (
-    <div className="overflow-x-auto rounded-md border bg-card">
+    <div className="overflow-x-auto rounded-md border-2 bg-card brutal-shadow">
       <table className="w-full text-sm">
-        <thead className="bg-muted text-left text-xs uppercase text-muted-foreground">
-          <tr><th className="px-3 py-2">Who</th><th className="px-3 py-2">When</th><th className="px-3 py-2">Previous</th><th className="px-3 py-2">New</th><th className="px-3 py-2">Reason</th></tr>
+        <thead className="border-b-2 bg-secondary text-left font-mono text-xs">
+          <tr><th className="px-4 py-3">Who</th><th className="px-4 py-3">When</th><th className="px-4 py-3">Previous</th><th className="px-4 py-3">New</th><th className="px-4 py-3">Reason</th></tr>
         </thead>
-        <tbody className="divide-y divide-border">
+        <tbody className="divide-y divide-border/40">
           {entries.map((a) => (
             <tr key={a.id}>
-              <td className="px-3 py-2">{a.actorDisplayName ?? a.actor}</td>
-              <td className="px-3 py-2 font-mono text-xs">{formatDate(a.createdAt)}</td>
-              <td className="px-3 py-2">{formatAuditValue(a.field, a.previousValue)}</td>
-              <td className="px-3 py-2">{formatAuditValue(a.field, a.newValue)}</td>
-              <td className="px-3 py-2">{a.reason ?? "—"}</td>
+              <td className="px-4 py-3">{a.actorDisplayName ?? a.actor}</td>
+              <td className="px-4 py-3 font-mono text-xs">{formatDate(a.createdAt)}</td>
+              <td className="px-4 py-3">{formatAuditValue(a.field, a.previousValue)}</td>
+              <td className="px-4 py-3">{formatAuditValue(a.field, a.newValue)}</td>
+              <td className="px-4 py-3">{a.reason ?? "—"}</td>
             </tr>
           ))}
         </tbody>
