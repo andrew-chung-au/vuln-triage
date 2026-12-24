@@ -316,6 +316,8 @@ class NotificationJob(Base):
     tier: Mapped[str] = mapped_column(String)  # the finding's tier at creation; never changes
     created_at: Mapped[dt.datetime] = mapped_column(UtcDateTime, default=_utcnow)
     sent_at: Mapped[dt.datetime | None] = mapped_column(UtcDateTime)
+    # The latest release from a hold; null if the job was never released.
+    released_at: Mapped[dt.datetime | None] = mapped_column(UtcDateTime)
 
 
 class AuditEntry(Base):
