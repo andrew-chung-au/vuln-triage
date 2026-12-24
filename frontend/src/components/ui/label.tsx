@@ -8,13 +8,14 @@ import { cn } from "@/lib/utils";
 
 const labelVariants = cva(
   "block text-[13px] font-semibold leading-[18px]",
+  { variants: { mono: { true: "font-mono text-xs/4 font-medium" } } },
 );
 
 const Label = React.forwardRef<
   React.ElementRef<typeof LabelPrimitive.Root>,
   React.ComponentPropsWithoutRef<typeof LabelPrimitive.Root> & VariantProps<typeof labelVariants>
->(({ className, ...props }, ref) => (
-  <LabelPrimitive.Root ref={ref} className={cn(labelVariants(), className)} {...props} />
+>(({ className, mono, ...props }, ref) => (
+  <LabelPrimitive.Root ref={ref} className={cn(labelVariants({ mono }), className)} {...props} />
 ));
 Label.displayName = LabelPrimitive.Root.displayName;
 

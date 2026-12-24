@@ -89,7 +89,7 @@ function AcceptForm({ f }: { f: FindingWithAsset }) {
       <Banner textClassName="type-small font-medium">This is a human decision recorded permanently in the audit trail with your identity and timestamp.</Banner>
       <form onSubmit={submit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="reason" className="font-mono text-xs/4 font-medium">Reason (required)</Label>
+          <Label mono htmlFor="reason">Reason (required)</Label>
           <Textarea id="reason" rows={4} value={reason} aria-invalid={error !== null} onChange={(e) => { setReason(e.target.value); setError(null); }} />
         </div>
         {error && <p role="alert" className="type-small text-danger">{error}</p>}

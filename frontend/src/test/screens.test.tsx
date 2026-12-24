@@ -416,6 +416,27 @@ describe("finding detail", () => {
   });
 });
 
+describe("field labels", () => {
+  it("are in the mono font on the register page, each on its own field", async () => {
+    renderApp("/assets/new");
+    await screen.findByRole("button", { name: "Register" });
+    for (const name of ["Name (required)", "Owner name (optional)", "Owner email (optional)", "Criticality", "Internet-facing", "Repository URL"]) {
+      expect(screen.getByLabelText(name)).toBeInTheDocument();
+      expect(screen.getByText(name), name).toHaveClass("font-mono", "font-medium");
+      expect(screen.getByText(name), name).not.toHaveClass("font-semibold");
+    }
+  });
+
+  it("stay in the body font on the login page", async () => {
+    setUser(null);
+    renderApp("/login");
+    for (const name of ["Username", "Password"]) {
+      expect(await screen.findByText(name)).toHaveClass("font-semibold");
+      expect(screen.getByText(name)).not.toHaveClass("font-mono");
+    }
+  });
+});
+
 describe("back links", () => {
   it.each([
     ["/findings/f1", "← Findings", "/findings"],

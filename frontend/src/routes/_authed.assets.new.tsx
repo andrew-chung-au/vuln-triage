@@ -52,17 +52,17 @@ function NewAsset() {
       <BackLink to="/assets">Assets</BackLink>
       <h1 className="type-h1">Register asset</h1>
       <form onSubmit={submit} className="flex flex-col gap-4 rounded-md border-2 bg-card p-4 shadow-hard lg:p-6">
-        <div className="space-y-1.5"><Label htmlFor="name">Name (required)</Label><Input id="name" className="font-mono" value={name} onChange={(e) => { setName(e.target.value); setError(null); }} /></div>
-        <div className="space-y-1.5"><Label htmlFor="owner-name">Owner name (optional)</Label><Input id="owner-name" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} /></div>
-        <div className="space-y-1.5"><Label htmlFor="owner-email">Owner email (optional)</Label><Input id="owner-email" type="text" placeholder="team@example.com" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} /></div>
+        <div className="space-y-1.5"><Label mono htmlFor="name">Name (required)</Label><Input id="name" className="font-mono" value={name} onChange={(e) => { setName(e.target.value); setError(null); }} /></div>
+        <div className="space-y-1.5"><Label mono htmlFor="owner-name">Owner name (optional)</Label><Input id="owner-name" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} /></div>
+        <div className="space-y-1.5"><Label mono htmlFor="owner-email">Owner email (optional)</Label><Input id="owner-email" type="text" placeholder="team@example.com" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} /></div>
         <div className="space-y-1.5">
-          <Label htmlFor="crit">Criticality</Label>
+          <Label mono htmlFor="crit">Criticality</Label>
           <Select id="crit" value={criticality} onChange={(e) => setCriticality(e.target.value as Criticality)}>
             {(["low", "medium", "high", "critical"] as const).map((c) => <option key={c} value={c}>{c}</option>)}
           </Select>
         </div>
-        <label className="flex w-fit cursor-pointer items-center gap-2 text-[13px] font-semibold"><input type="checkbox" className="size-4 cursor-pointer" checked={internetFacing} onChange={(e) => setInternetFacing(e.target.checked)} /> Internet-facing</label>
-        <div className="space-y-1.5"><Label htmlFor="repo">Repository URL</Label><Input id="repo" type="text" className="font-mono" placeholder="https://github.com/owner/repo" value={repositoryUrl} onChange={(e) => { setRepositoryUrl(e.target.value); setError(null); }} /></div>
+        <Label mono className="flex w-fit cursor-pointer items-center gap-2"><input type="checkbox" className="size-4 cursor-pointer" checked={internetFacing} onChange={(e) => setInternetFacing(e.target.checked)} /> Internet-facing</Label>
+        <div className="space-y-1.5"><Label mono htmlFor="repo">Repository URL</Label><Input id="repo" type="text" className="font-mono" placeholder="https://github.com/owner/repo" value={repositoryUrl} onChange={(e) => { setRepositoryUrl(e.target.value); setError(null); }} /></div>
         {error && <p role="alert" className="type-small text-danger">{error}</p>}
         <Button type="submit">Register</Button>
       </form>
