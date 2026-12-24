@@ -1,151 +1,158 @@
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
 
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Design system definition.
+ * Design system definition. The values follow the mockups in frontend/design/,
+ * adjusted where a mockup colour misses WCAG AA contrast (marked "adjusted").
  *
- * The @theme inline block maps CSS custom properties to Tailwind utility
- * classes (e.g. --color-primary -> bg-primary, text-primary).
+ * :root holds the light values and .dark the dark ones. The @theme inline block
+ * maps each to a Tailwind utility (--color-card -> bg-card). Components use only
+ * these utilities; a colour is never written in a route or component file.
  *
- * The :root and .dark blocks define the actual color values using oklch.
- * All colors MUST use oklch format.
- *
- * To add a new semantic color:
- * 1. Add the variable to :root (light value) and .dark (dark value)
- * 2. Register it in @theme inline as --color-<name>: var(--<name>)
+ * To add a colour: add it to :root and .dark, then register it in @theme inline.
  */
 
 @theme inline {
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 12px);
-  --radius-4xl: calc(var(--radius) + 16px);
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-border-muted: var(--border-muted);
+  --color-ink: var(--ink);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-ring-offset-background: var(--background);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
+  --color-danger: var(--danger);
   --color-tier-p1: var(--tier-p1);
+  --color-tier-p1-foreground: var(--tier-p1-foreground);
   --color-tier-p2: var(--tier-p2);
-  --color-tier-p3: var(--tier-p3);
+  --color-tier-p2-foreground: var(--tier-p2-foreground);
   --color-tier-p4: var(--tier-p4);
-  --color-tier-foreground: var(--tier-foreground);
+  --color-accepted: var(--accepted);
+  --color-accepted-foreground: var(--accepted-foreground);
+  --color-fixed: var(--fixed);
+  --color-fixed-foreground: var(--fixed-foreground);
   --color-warning: var(--warning);
-  --color-success: var(--success);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-notice: var(--notice);
+  --color-notice-foreground: var(--notice-foreground);
+  --color-row-warning: var(--row-warning);
+  --shadow-hard: 4px 4px 0 0 var(--shadow-color);
+  --shadow-hard-hover: 3px 3px 0 0 var(--shadow-color);
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
 }
 
 :root {
-  --radius: 0.375rem;
-  --background: oklch(0.975 0.004 95);
-  --tier-p1: oklch(0.55 0.2 27);
-  --tier-p2: oklch(0.65 0.16 50);
-  --tier-p3: oklch(0.85 0.13 90);
-  --tier-p4: oklch(0.88 0.02 250);
-  --tier-foreground: oklch(0.99 0 0);
-  --warning: oklch(0.78 0.15 75);
-  --success: oklch(0.62 0.14 150);
-  --foreground: oklch(0.129 0.042 264.695);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.129 0.042 264.695);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.129 0.042 264.695);
-  --primary: oklch(0.208 0.042 265.755);
-  --primary-foreground: oklch(0.984 0.003 247.858);
-  --secondary: oklch(0.968 0.007 247.896);
-  --secondary-foreground: oklch(0.208 0.042 265.755);
-  --muted: oklch(0.968 0.007 247.896);
-  --muted-foreground: oklch(0.554 0.046 257.417);
-  --accent: oklch(0.968 0.007 247.896);
-  --accent-foreground: oklch(0.208 0.042 265.755);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(0.929 0.013 255.508);
-  --input: oklch(0.929 0.013 255.508);
-  --ring: oklch(0.704 0.04 256.788);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.984 0.003 247.858);
-  --sidebar-foreground: oklch(0.129 0.042 264.695);
-  --sidebar-primary: oklch(0.208 0.042 265.755);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.968 0.007 247.896);
-  --sidebar-accent-foreground: oklch(0.208 0.042 265.755);
-  --sidebar-border: oklch(0.929 0.013 255.508);
-  --sidebar-ring: oklch(0.704 0.04 256.788);
+  color-scheme: light;
+  --background: #f4f1ea;
+  --foreground: #111111;
+  --card: #ffffff;
+  --muted: #eae6dd;
+  --muted-foreground: #4a4a46;
+  --border: #111111;
+  --border-muted: #8c8980;
+  --shadow-color: #111111;
+  /* adjusted: the mockups' yellow ring is 1.26:1 on the light page */
+  --ring: #111111;
+  /* The outline of badges on a coloured fill, the same in both modes. */
+  --ink: #111111;
+  --accent: #ffd500;
+  --accent-foreground: #111111;
+  /* adjusted: red text; #d7263d is 4.40:1 on the light page */
+  --danger: #c21f35;
+  --tier-p1: #d7263d;
+  --tier-p1-foreground: #ffffff;
+  --tier-p2: #f26b21;
+  --tier-p2-foreground: #111111;
+  --tier-p4: #5e5e5a;
+  --accepted: #f59e0b;
+  --accepted-foreground: #111111;
+  --fixed: #2e9e5b;
+  --fixed-foreground: #111111;
+  --warning: #fef3c7;
+  --warning-foreground: #111111;
+  --notice: #fef3c7;
+  --notice-foreground: #111111;
+  --row-warning: #fef9e3;
+  --logo-outline: #111111;
 }
 
 .dark {
-  --background: oklch(0.129 0.042 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.208 0.042 265.755);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: oklch(0.208 0.042 265.755);
-  --popover-foreground: oklch(0.984 0.003 247.858);
-  --primary: oklch(0.929 0.013 255.508);
-  --primary-foreground: oklch(0.208 0.042 265.755);
-  --secondary: oklch(0.279 0.041 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.551 0.027 264.364);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.208 0.042 265.755);
-  --sidebar-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.279 0.041 260.031);
-  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.551 0.027 264.364);
+  color-scheme: dark;
+  --background: #111111;
+  --foreground: #f4f1ea;
+  --card: #1a1a1a;
+  --muted: #262626;
+  --muted-foreground: #b5b2aa;
+  --border: #f4f1ea;
+  --border-muted: #52524e;
+  --shadow-color: #ffd500;
+  --ring: #ffd500;
+  /* adjusted: red text; #d7263d is 3.51:1 on a dark card */
+  --danger: #ff7a88;
+  /* adjusted: #5e5e5a is 2.32:1 on a muted dark row */
+  --tier-p4: #a8a59d;
+  --warning: #451a03;
+  --warning-foreground: #fde68a;
+  /* adjusted: 12% tint instead of 50%, where muted text is 1.71:1 */
+  --row-warning: #353430;
+  --logo-outline: #f4f1ea;
+}
+
+/* Type scale from the mockups. */
+@utility type-display {
+  font-family: var(--font-mono);
+  font-size: 28px;
+  line-height: 34px;
+  letter-spacing: -0.02em;
+  font-weight: 800;
+}
+@utility type-h1 {
+  font-family: var(--font-mono);
+  font-size: 22px;
+  line-height: 28px;
+  letter-spacing: -0.015em;
+  font-weight: 700;
+}
+@utility type-h2 {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  line-height: 22px;
+  letter-spacing: -0.01em;
+  font-weight: 700;
+}
+@utility type-mono {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+}
+@utility type-mono-sm {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+@utility type-small {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* The outlined "Vuln" half of the wordmark. */
+@utility wordmark-outline {
+  color: var(--card);
+  -webkit-text-stroke: 2px var(--foreground);
+  paint-order: stroke fill;
 }
 
 @layer base {
@@ -156,5 +163,33 @@
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 20px;
+    /* Names and versions can be long and have no spaces. */
+    overflow-wrap: anywhere;
+    /* Show ">=" in a version range as typed, not as one joined glyph. */
+    font-variant-ligatures: no-contextual;
+    -webkit-font-smoothing: antialiased;
   }
+
+  ::placeholder {
+    color: var(--color-muted-foreground);
+    opacity: 1;
+  }
+
+  input[type="checkbox"] {
+    accent-color: var(--accent);
+  }
+}
+
+/*
+ * One focus indicator for every control: a gap in the page colour, then a ring.
+ * It is unlayered so that it wins over the hard shadow a control may have; a
+ * black ring next to that black shadow would not be visible.
+ */
+:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--background);
 }

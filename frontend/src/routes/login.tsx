@@ -3,6 +3,8 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Brand, PackageCubes } from "@/components/vt/Brand";
+import { ThemeToggle } from "@/components/vt/ThemeToggle";
 import { setUser } from "@/lib/auth";
 import { ServiceError, services } from "@/services";
 
@@ -17,6 +19,8 @@ export const Route = createFileRoute("/login")({
   }),
   component: Login,
 });
+
+const TAGLINE = "Fix what attackers actually exploit.";
 
 function Login() {
   const navigate = useNavigate();
@@ -41,25 +45,44 @@ function Login() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="w-full max-w-sm space-y-6">
-        <div>
-          <h1 className="font-mono text-2xl font-bold">VulnTriage</h1>
-          <p className="text-sm text-muted-foreground">Rank vulnerable dependencies by exploit risk.</p>
-        </div>
-        <form onSubmit={submit} className="space-y-4 rounded-md border bg-card p-5">
-          <div className="space-y-1.5">
-            <Label htmlFor="u">Username</Label>
-            <Input id="u" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
+    <div className="grid min-h-screen lg:grid-cols-2">
+      <div className="flex flex-col justify-between gap-6 p-4 lg:border-r-2 lg:p-8">
+        <header className="type-mono-sm flex items-center justify-between text-muted-foreground">
+          {/* Hidden from screen readers: the logo below already says the name. */}
+          <span aria-hidden="true">VULNTRIAGE // AUTH</span>
+          <ThemeToggle className="ml-auto shadow-hard" />
+        </header>
+
+        <main className="mx-auto w-full max-w-md">
+          <div className="flex flex-col gap-4 rounded-md border-2 bg-card p-6 shadow-hard lg:gap-6 lg:p-8">
+            <Brand size="lg" />
+            <div className="flex flex-col gap-1">
+              <h1 className="type-h1 max-lg:sr-only">Sign in to VulnTriage</h1>
+              <p className="type-h1 lg:hidden">{TAGLINE}</p>
+              <p className="type-small text-muted-foreground max-lg:hidden">Enter your username and password to see the ranked findings.</p>
+            </div>
+            <form onSubmit={submit} className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="u">Username</Label>
+                <Input id="u" className="font-mono" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="p">Password</Label>
+                <Input id="p" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+              </div>
+              {error && <p role="alert" className="type-small text-danger">{error}</p>}
+              <Button type="submit" className="w-full" disabled={busy}>Sign in</Button>
+            </form>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="p">Password</Label>
-            <Input id="p" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
-          </div>
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          <Button type="submit" className="w-full" disabled={busy}>Sign in</Button>
-        </form>
+        </main>
+
+        <footer className="type-mono-sm text-muted-foreground">CISA KEV + EPSS</footer>
       </div>
-    </main>
+
+      <aside className="hidden flex-col items-center justify-center gap-8 bg-muted p-12 lg:flex dark:bg-card">
+        <PackageCubes className="h-auto w-80" />
+        <p className="type-display max-w-md text-center text-balance">{TAGLINE}</p>
+      </aside>
+    </div>
   );
 }

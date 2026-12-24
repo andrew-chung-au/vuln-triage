@@ -1,9 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
+import noAssetsArt from "../../design/Empty-State-No-Assets.svg";
 import { Button } from "@/components/ui/button";
-import { Flag, formatDate } from "@/components/vt/Badges";
-import { ServiceError, isOwnerless, services, type ScanStatus } from "@/services";
+import { AssetList, type RescanNotice } from "@/components/vt/AssetList";
+import { Icon } from "@/components/vt/Icons";
+import { Banner, EmptyState, ErrorPanel, LiveStatus, Skeleton, errorMessage } from "@/components/vt/States";
+import { isOwnerless, services } from "@/services";
 
 export const Route = createFileRoute("/_authed/assets/")({
   head: () => ({
@@ -17,85 +20,78 @@ export const Route = createFileRoute("/_authed/assets/")({
   component: Assets,
 });
 
-const SCAN_TONE: Record<ScanStatus, "default" | "danger" | "warning" | "muted"> = {
-  "not yet scanned": "muted",
-  "scan failed": "danger",
-  "scanned, findings": "default",
-  "scanned, incomplete": "warning",
-  "scanned, clean": "default",
-};
+function RegisterLink() {
+  return (
+    <Button asChild>
+      <Link to="/assets/new"><Icon name="plus" />Register asset</Link>
+    </Button>
+  );
+}
 
 function Assets() {
   const qc = useQueryClient();
   const assets = useQuery({ queryKey: ["assets"], queryFn: () => services.listAssets() });
   const findings = useQuery({ queryKey: ["findings"], queryFn: () => services.listFindings() });
-  const [notice, setNotice] = useState<Record<string, { ok: boolean; text: string }>>({});
+  const [notices, setNotices] = useState<Record<string, RescanNotice>>({});
+
   const counts = new Map<string, number>();
   findings.data?.forEach((f) => counts.set(f.assetId, (counts.get(f.assetId) ?? 0) + 1));
+  function findingCount(assetId: string) {
+    if (!findings.data) return findings.isError ? "unavailable" : "loading…";
+    const n = counts.get(assetId) ?? 0;
+    return n === 0 ? "none" : `${n} finding${n > 1 ? "s" : ""}`;
+  }
 
   async function reScan(assetId: string) {
+    let notice: RescanNotice;
     try {
       await services.reScan(assetId);
-      setNotice((n) => ({ ...n, [assetId]: { ok: true, text: "Re-scan requested" } }));
+      notice = { ok: true, text: "Re-scan requested" };
     } catch (err) {
-      const text = err instanceof ServiceError ? err.message : "Something went wrong.";
-      setNotice((n) => ({ ...n, [assetId]: { ok: false, text } }));
+      notice = { ok: false, text: errorMessage(err) };
     }
+    setNotices((n) => ({ ...n, [assetId]: notice }));
     await qc.invalidateQueries({ queryKey: ["assets"] });
   }
 
+  const list = assets.data;
+  const ownerless = list?.filter(isOwnerless) ?? [];
+  const empty = list?.length === 0;
+
   return (
-    <div className="space-y-4">
-      <div className="flex items-end justify-between">
-        <h1 className="text-xl font-semibold">Assets</h1>
-        <Button asChild><Link to="/assets/new">Register asset</Link></Button>
+    <div className="flex flex-col gap-4 lg:gap-6">
+      <LiveStatus>{list ? `${list.length} ${list.length === 1 ? "asset" : "assets"} loaded` : assets.isError ? "" : "Loading assets…"}</LiveStatus>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div>
+          <h1 className="type-h1">Assets</h1>
+          <p className="type-small text-muted-foreground max-lg:hidden">Services and repositories scanned for vulnerable dependencies.</p>
+        </div>
+        {!empty && <RegisterLink />}
       </div>
-      <div className="overflow-x-auto rounded-md border bg-card">
-        <table className="w-full text-sm">
-          <thead className="bg-muted text-left text-xs uppercase text-muted-foreground">
-            <tr><th className="px-3 py-2">Name</th><th className="px-3 py-2">Owner</th><th className="px-3 py-2">Criticality</th><th className="px-3 py-2">Internet-facing</th><th className="px-3 py-2">Scan</th><th className="px-3 py-2">Findings</th><th className="px-3 py-2">Actions</th></tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {assets.data?.map((a) => {
-              const n = counts.get(a.id) ?? 0;
-              return (
-                <tr key={a.id}>
-                  <td className="px-3 py-2 font-mono">{a.name}</td>
-                  <td className="px-3 py-2" data-testid={`asset-owner-${a.id}`}>
-                    {isOwnerless(a) ? <Flag tone="warning">ownerless</Flag> : (
-                      <span>
-                        <span>{a.ownerName ?? "—"}</span>
-                        <span className="block text-xs text-muted-foreground">{a.ownerEmail ?? "—"}</span>
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2">{a.criticality}</td>
-                  <td className="px-3 py-2">{a.internetFacing ? "yes" : "no"}</td>
-                  <td className="px-3 py-2" data-testid={`asset-scan-${a.id}`}>
-                    <Flag tone={SCAN_TONE[a.scanStatus]}>{a.scanStatus}</Flag>
-                    {a.scanFailureReason && <span className="block text-xs text-muted-foreground">{a.scanFailureReason}</span>}
-                    {a.scanWarnings.length > 0 && (
-                      <ul className="mt-1 text-xs text-muted-foreground">
-                        {a.scanWarnings.map((w, i) => <li key={i}>{w.file}{w.line !== null ? `:${w.line}` : ""} {w.message}</li>)}
-                      </ul>
-                    )}
-                    <span className="block text-xs text-muted-foreground">{a.lastScanAt ? `Last scan ${formatDate(a.lastScanAt)}` : "Never scanned"}</span>
-                  </td>
-                  <td className="px-3 py-2">{n === 0 ? "none" : `${n} finding${n > 1 ? "s" : ""}`}</td>
-                  <td className="px-3 py-2">
-                    <Button variant="outline" size="sm" onClick={() => reScan(a.id)} aria-label={`Re-scan ${a.name}`}>Re-scan</Button>
-                    {notice[a.id] && (
-                      <p role={notice[a.id]!.ok ? "status" : "alert"} className={notice[a.id]!.ok ? "mt-1 text-xs text-muted-foreground" : "mt-1 text-xs text-destructive"}>
-                        {notice[a.id]!.text}
-                      </p>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+
+      {assets.isError && (
+        <ErrorPanel title={list ? "The assets could not be refreshed" : "The assets could not be loaded"} error={assets.error} onRetry={() => void assets.refetch()} />
+      )}
+      {findings.isError && (
+        <ErrorPanel title={findings.data ? "The finding counts could not be refreshed" : "The finding counts could not be loaded"} error={findings.error} onRetry={() => void findings.refetch()} />
+      )}
+
+      {ownerless.length > 0 && (
+        <Banner className="shadow-hard">
+          {ownerless.length === 1 ? "1 asset has no owner" : `${ownerless.length} assets have no owner`}
+          {`: ${ownerless.map((a) => a.name).join(", ")}. Owner notifications are held until an owner is set.`}
+        </Banner>
+      )}
+
+      {empty ? (
+        <EmptyState image={noAssetsArt} title="No assets yet" text="Register a service to start dependency scanning.">
+          <RegisterLink />
+        </EmptyState>
+      ) : list ? (
+        <AssetList assets={list} findingCount={findingCount} notices={notices} onReScan={(id) => void reScan(id)} />
+      ) : (
+        !assets.isError && <Skeleton />
+      )}
     </div>
   );
 }

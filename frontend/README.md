@@ -31,6 +31,11 @@ The full local and Compose workflows are in [`docs/development.md`](../docs/deve
 - **Typed errors.** Rejections are `ServiceError` instances with one of four codes, mapped to HTTP status codes: `validation` (422), `not_found` (404), `conflict` (409) and `unauthenticated` (401).
 - **Session.** The session is a first-party `vt_session` cookie set by the backend; mutating requests also carry a CSRF header. The UI's `src/lib/auth.ts` copy is kept in sync from the returned `User`.
 - **Ownerless assets.** An asset is ownerless only when both `ownerName` and `ownerEmail` are `null` ([spec](../docs/specs.md), E2). A partial owner keeps the value that is set and is not ownerless.
+- **Design tokens.** Colours, shadows, fonts and the type scale are defined once in `src/styles.css`, with light values in `:root` and dark values in `.dark`. Components use the utilities made from them and never write a colour; only the SVG artwork in `src/components/vt/Brand.tsx` does. The mockups are in `design/`.
+- **Fonts.** Inter and JetBrains Mono are bundled from the `@fontsource-variable` packages, so the app makes no request to another site.
+- **Theme.** The app follows the system's light or dark setting until the user presses the toggle; the choice is then kept in `localStorage` under `vulntriage-theme`. `src/lib/theme.ts` holds the logic, and an inline script in `index.html` repeats the rule so the first paint is right. A Content-Security-Policy, if one is added, must allow that script.
+- **Tables and cards.** Findings and assets are tables from 1024 px and cards below that. `src/hooks/use-card-layout.ts` picks one, so each item is in the page once.
+- **Tiles, search and filters.** `src/lib/findings.ts` counts and filters the findings already loaded; it never changes their order.
 - **Statuses.** Audit entries store the wire status values (`open`, `risk_accepted`, `fixed`, `withdrawn`); the screens render them through `STATUS_LABEL`, so the table shows "risk accepted".
 
 | Method | Returns | HTTP call |

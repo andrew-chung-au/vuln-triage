@@ -1,9 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { BackLink } from "@/components/vt/BackLink";
 import { validateAssetName, validateOwnerEmail, validateRepositoryUrl } from "@/lib/validation";
 import { ServiceError, services, type Criticality } from "@/services";
 
@@ -46,22 +48,22 @@ function NewAsset() {
   }
 
   return (
-    <div className="max-w-xl space-y-4">
-      <Link to="/assets" className="text-sm text-muted-foreground hover:text-foreground">← Assets</Link>
-      <h1 className="text-xl font-semibold">Register asset</h1>
-      <form onSubmit={submit} className="space-y-4 rounded-md border bg-card p-4">
-        <div className="space-y-1.5"><Label htmlFor="name">Name (required)</Label><Input id="name" value={name} onChange={(e) => { setName(e.target.value); setError(null); }} /></div>
-        <div className="space-y-1.5"><Label htmlFor="owner-name">Owner name (optional)</Label><Input id="owner-name" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} /></div>
-        <div className="space-y-1.5"><Label htmlFor="owner-email">Owner email (optional)</Label><Input id="owner-email" type="text" placeholder="team@example.com" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} /></div>
+    <div className="flex max-w-xl flex-col gap-4 lg:gap-6">
+      <BackLink to="/assets">Assets</BackLink>
+      <h1 className="type-h1">Register asset</h1>
+      <form onSubmit={submit} className="flex flex-col gap-4 rounded-md border-2 bg-card p-4 shadow-hard lg:p-6">
+        <div className="space-y-1.5"><Label mono htmlFor="name">Name (required)</Label><Input id="name" className="font-mono" value={name} onChange={(e) => { setName(e.target.value); setError(null); }} /></div>
+        <div className="space-y-1.5"><Label mono htmlFor="owner-name">Owner name (optional)</Label><Input id="owner-name" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} /></div>
+        <div className="space-y-1.5"><Label mono htmlFor="owner-email">Owner email (optional)</Label><Input id="owner-email" type="text" placeholder="team@example.com" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} /></div>
         <div className="space-y-1.5">
-          <Label htmlFor="crit">Criticality</Label>
-          <select id="crit" className="h-9 w-full rounded-md border border-input bg-card px-2 text-sm" value={criticality} onChange={(e) => setCriticality(e.target.value as Criticality)}>
+          <Label mono htmlFor="crit">Criticality</Label>
+          <Select id="crit" value={criticality} onChange={(e) => setCriticality(e.target.value as Criticality)}>
             {(["low", "medium", "high", "critical"] as const).map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
+          </Select>
         </div>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={internetFacing} onChange={(e) => setInternetFacing(e.target.checked)} /> Internet-facing</label>
-        <div className="space-y-1.5"><Label htmlFor="repo">Repository URL</Label><Input id="repo" type="text" placeholder="https://github.com/owner/repo" value={repositoryUrl} onChange={(e) => { setRepositoryUrl(e.target.value); setError(null); }} /></div>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <Label mono className="flex w-fit cursor-pointer items-center gap-2"><input type="checkbox" className="size-4 cursor-pointer" checked={internetFacing} onChange={(e) => setInternetFacing(e.target.checked)} /> Internet-facing</Label>
+        <div className="space-y-1.5"><Label mono htmlFor="repo">Repository URL</Label><Input id="repo" type="text" className="font-mono" placeholder="https://github.com/owner/repo" value={repositoryUrl} onChange={(e) => { setRepositoryUrl(e.target.value); setError(null); }} /></div>
+        {error && <p role="alert" className="type-small text-danger">{error}</p>}
         <Button type="submit">Register</Button>
       </form>
     </div>
