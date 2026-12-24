@@ -35,6 +35,15 @@ no held job itself. An email can be saved while the worker is about to hold the
 job, so before writing one of these two holds it locks the asset and reads the
 owner again (``_confirm_hold``); if there is an email by then, the job stays as
 it was and the next poll sends it. The asset row is not locked during a send.
+
+Only a *current* job is claimed or given an owner hold
+(``db.queries.current_lifecycle_ids``): its finding is ``open`` or ``risk
+accepted`` and has not moved on to a later lifecycle. A poll leaves any other
+unsent job as it is and records nothing, so if the finding is reinstated the next
+poll handles the job. The claim and the hold repeat this check in their own
+``UPDATE`` (``_update_if_current``), because a re-scan can end the finding after
+the job was read. The finding is never locked: a re-scan that commits after the
+claim does not wait for the send and does not recall it.
 """
 
 from __future__ import annotations
@@ -51,6 +60,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from vulntriage.db.enums import NotificationKind, NotificationState
 from vulntriage.db.models import Advisory, Asset, Finding, Lifecycle, NotificationJob
+from vulntriage.db.queries import current_lifecycle_ids
 from vulntriage.mail import settings as mail_settings
 from vulntriage.mail.message import DemoDefectError, HeaderInjectionError, build_message
 from vulntriage.mail.transport import (
@@ -165,8 +175,9 @@ class DeliveryWorker:
         Deliverable means ``pending`` or ``failed``: a failed job retries on the
         next poll (the acceptance criterion). Each job is handled in its own
         transaction so one bad job does not roll back another. Safe to call
-        repeatedly: a ``sent`` job is never re-selected, and a ``held`` job stays
-        held until an asset change releases it.
+        repeatedly: a ``sent`` job is never re-selected, a ``held`` job stays held
+        until an asset change releases it, and a job that is not current is left
+        as it is.
         """
         sent = 0
         with self._factory() as session:
@@ -184,7 +195,10 @@ class DeliveryWorker:
         return sent
 
     def _deliver_one(self, job_id: int) -> bool:
-        """Deliver a single job by id in its own transaction. Returns True if sent."""
+        """Deliver a single job by id in its own transaction. Returns True if sent.
+
+        A job that is not current is left unchanged, with no span, log or count.
+        """
         with self._factory() as session:
             job = session.get(NotificationJob, job_id)
             if job is None or job.state not in _DELIVERABLE_STATES:
@@ -205,19 +219,26 @@ class DeliveryWorker:
                     session.commit()
                 return False
 
+            # After the check above, so a job with no lifecycle is still held. It
+            # only avoids needless locks: the claim and the hold check again.
+            if not self._is_current(session, job):
+                return False
+
             asset, finding, advisory = context
             hold = self._hold_reason(asset)
             if hold is not None:
                 hold = self._confirm_hold(session, job, asset)
-                if hold is None:
-                    # An owner email was saved after the first read. End the
-                    # transaction (it holds the asset lock); the next poll sends.
+                if hold is None or not self._update_if_current(
+                    session, job, state=hold.value, last_error_code=hold.value
+                ):
+                    # An owner email was saved, or the finding ended, after the
+                    # first read. End the transaction (it holds the asset lock);
+                    # the next poll looks at the job again.
                     session.rollback()
                     return False
                 with span_from_traceparent(
                     "notification.deliver", job.traceparent, _span_attributes(job, finding)
                 ) as current:
-                    self._mark_held(session, job, hold, hold.value)
                     if hold == NotificationState.HELD_OWNERLESS:
                         _set_ownerless_flag(asset)
                     _emit_held(current, job, finding, _HOLD_TELEMETRY_CODES[hold])
@@ -226,8 +247,9 @@ class DeliveryWorker:
 
             # Claim, then send, then record. The stored traceparent makes
             # notification.deliver a child of the enqueue span (US-13).
-            job.state = NotificationState.CLAIMED.value
-            session.flush()
+            if not self._update_if_current(session, job, state=NotificationState.CLAIMED.value):
+                session.rollback()  # the finding ended after the job was read
+                return False
 
             return self._send_and_record(session, job, asset, finding, advisory)
 
@@ -371,6 +393,41 @@ class DeliveryWorker:
             .order_by(Advisory.osv_id)
         )
         return asset, finding, advisory
+
+    @staticmethod
+    def _is_current(session: Session, job: NotificationJob) -> bool:
+        return (
+            session.scalar(
+                select(NotificationJob.id).where(
+                    NotificationJob.id == job.id,
+                    NotificationJob.lifecycle_id.in_(current_lifecycle_ids()),
+                )
+            )
+            is not None
+        )
+
+    @staticmethod
+    def _update_if_current(session: Session, job: NotificationJob, **values: str) -> bool:
+        """Write ``values`` to the job if it is still current and deliverable.
+
+        Returns whether it was written. One ``UPDATE`` checks and writes, so a
+        re-scan committed after the job was read is seen, with no lock on the
+        finding.
+        """
+        result = session.execute(
+            update(NotificationJob)
+            .where(
+                NotificationJob.id == job.id,
+                NotificationJob.state.in_(_DELIVERABLE_STATES),
+                NotificationJob.lifecycle_id.in_(current_lifecycle_ids()),
+            )
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            return False
+        session.refresh(job)
+        return True
 
     @staticmethod
     def _hold_reason(asset: Asset) -> NotificationState | None:

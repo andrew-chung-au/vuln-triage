@@ -20,13 +20,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from vulntriage.api.security import may_accept_risk, require_session
 from vulntriage.api.service_auth import require_session_or_mcp
 from vulntriage.db.enums import (
-    FindingStatus,
     NotificationState,
     ScanStatus,
     ScanTrigger,
     UserRole,
 )
 from vulntriage.db.models import Asset, AuditEntry, Finding, NotificationJob, User
+from vulntriage.db.queries import current_lifecycle_ids
 from vulntriage.ingest.github import split_repository_url
 from vulntriage.ingest.ranking import rank_asset
 from vulntriage.ingest.scan import enqueue_scan
@@ -338,10 +338,10 @@ def _release_held_jobs(session: Session, asset: Asset) -> None:
 
     Called after a real change, in the caller's transaction. A released job is
     ``pending`` with no error code and a new ``released_at``; the delivery
-    worker's next poll sends it, so nothing is sent here. Only the job of the
-    current lifecycle of an ``open`` or ``risk accepted`` finding is released: a
-    ``fixed`` or ``withdrawn`` finding's job, a job from before a reopen (E7) and
-    a ``held: configuration error`` job stay held.
+    worker's next poll sends it, so nothing is sent here. Only a current job (see
+    ``current_lifecycle_ids``) is released: a ``fixed`` or ``withdrawn`` finding's
+    job, a job from before a reopen (E7) and a ``held: configuration error`` job
+    stay held.
 
     The asset change is flushed first, so this transaction holds the asset's row
     lock (on SQLite, the write lock) before it looks for held jobs. The worker
@@ -354,15 +354,13 @@ def _release_held_jobs(session: Session, asset: Asset) -> None:
     email = session.scalar(select(Asset.owner_email).where(Asset.id == asset.id))
     if not (email or "").strip():
         return
-    current_lifecycles = select(Finding.current_lifecycle_id).where(
-        Finding.asset_id == asset.id,
-        Finding.status.in_((FindingStatus.OPEN.value, FindingStatus.RISK_ACCEPTED.value)),
-    )
     session.execute(
         update(NotificationJob)
         .where(
             NotificationJob.state.in_(_RELEASABLE_STATES),
-            NotificationJob.lifecycle_id.in_(current_lifecycles),
+            NotificationJob.lifecycle_id.in_(
+                current_lifecycle_ids().where(Finding.asset_id == asset.id)
+            ),
         )
         .values(
             state=NotificationState.PENDING.value, last_error_code=None, released_at=_now()

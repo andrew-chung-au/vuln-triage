@@ -6,7 +6,8 @@ Collector endpoint is set (A40), else no reader. The three metrics:
 - ``vt_notifications_total{kind,outcome}`` — counter, delivery outcomes.
 - ``vt_notification_delivery_seconds`` — histogram, delivery latency.
 - ``vt_top_tier_notification_overdue{finding_id,tier}`` — observable gauge,
-  0/1, computed from stored ``NotificationJob`` state (US-14 rule), plus a
+  0/1, computed from stored ``NotificationJob`` state (US-14 rule) for jobs
+  that are still to be delivered or were sent in the last 24 hours, plus a
   constant global ``0`` heartbeat series with no ``finding_id``/``tier`` so the
   metric exists on a fresh system (``NoData`` then means only the backend, its
   metric or the Collector path is down).
@@ -29,11 +30,12 @@ from collections.abc import Callable, Sequence
 from opentelemetry import metrics
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from vulntriage.db.enums import NotificationKind, NotificationState
 from vulntriage.db.models import Lifecycle, NotificationJob
+from vulntriage.db.queries import current_lifecycle_ids
 from vulntriage.observability import settings
 from vulntriage.observability.tracing import build_resource
 
@@ -109,6 +111,10 @@ def compute_overdue_series(
     - ``held: *`` jobs never emit (A39): they are visible in the dashboard, not
       the alert. ``PATCH /assets/{id}`` releases the two owner holds once the
       asset has an owner email.
+    - an unsent job that is not current (``current_lifecycle_ids``: its finding
+      is ``fixed`` or ``withdrawn``, or has moved on to a later lifecycle) never
+      emits, because it is not delivered. If the finding is reinstated, the job
+      emits again, timed as before. A ``sent`` job emits either way.
 
     Rows are selected with an explicit ``order_by`` and each is resolved by id,
     so the result does not depend on the database's natural row order (SQLite
@@ -126,7 +132,13 @@ def compute_overdue_series(
             Lifecycle.finding_id,
         )
         .join(Lifecycle, NotificationJob.lifecycle_id == Lifecycle.id)
-        .where(NotificationJob.kind == NotificationKind.TOP_TIER.value)
+        .where(
+            NotificationJob.kind == NotificationKind.TOP_TIER.value,
+            or_(
+                NotificationJob.state == NotificationState.SENT.value,
+                NotificationJob.lifecycle_id.in_(current_lifecycle_ids()),
+            ),
+        )
         .order_by(NotificationJob.id)
     ).all()
 
