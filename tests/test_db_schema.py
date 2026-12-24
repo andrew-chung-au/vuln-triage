@@ -105,9 +105,9 @@ EXPECTED_COLUMNS: dict[str, tuple[set[str], set[str]]] = {
     "notification_jobs": (
         {
             "id", "lifecycle_id", "kind", "recipient", "idempotency_key", "state", "attempts",
-            "last_error_code", "traceparent", "tier", "created_at", "sent_at",
+            "last_error_code", "traceparent", "tier", "created_at", "sent_at", "released_at",
         },
-        {"lifecycle_id", "last_error_code", "sent_at"},
+        {"lifecycle_id", "last_error_code", "sent_at", "released_at"},
     ),
     "audit_entries": (
         {

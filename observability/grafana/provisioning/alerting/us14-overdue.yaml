@@ -14,9 +14,10 @@
 # The backend already encodes the 30-minute window W and the held-job exemption
 # in the metric itself (task 26, backend/vulntriage/observability/metrics.py):
 # the series is 1 only once a top-tier job is `failed`, or `pending`/`claimed`
-# past W from creation; 0 once `sent` (kept 24h); held jobs emit nothing. So the
-# rule is a thin `== 1` threshold with `for: 0s` — the "30-minute window" lives
-# in the metric, not in a Grafana `for` duration.
+# past W from its latest release (from creation if it was never released); 0 once
+# `sent` (kept 24h); held jobs emit nothing. So the rule is a thin `== 1`
+# threshold with `for: 0s` — the "30-minute window" lives in the metric, not in a
+# Grafana `for` duration.
 #
 # VERIFY (external Grafana details, confirmed on the pinned grafana/grafana:11.3.0
 # image when the human first runs the stack with Docker):

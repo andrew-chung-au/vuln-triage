@@ -51,7 +51,8 @@ _overdue_gauge = None
 _SENT_SERIES_TTL = dt.timedelta(hours=24)
 
 # A ``top tier`` job is overdue once it has been ``pending`` or ``claimed`` for
-# longer than this since ``created_at`` (W = 30 minutes, A33 / spec Open
+# longer than this since its latest release from a hold (``released_at``), or
+# since ``created_at`` if it was never released (W = 30 minutes, A33 / spec Open
 # question 4); a ``failed`` job is overdue immediately.
 _OVERDUE_WINDOW = dt.timedelta(minutes=30)
 
@@ -100,12 +101,14 @@ def compute_overdue_series(
     through its lifecycle:
 
     - ``failed`` → value 1 (overdue immediately).
-    - ``pending`` / ``claimed`` → 1 if older than the 30-minute window from
-      ``created_at``, else 0 (still within the window).
+    - ``pending`` / ``claimed`` → 1 if past the 30-minute window, else 0. The
+      window starts at ``released_at`` (the latest release from a hold), or at
+      ``created_at`` if the job was never released.
     - ``sent`` → 0, kept only for 24 hours after ``sent_at`` and then dropped,
       so the series set stays bounded.
     - ``held: *`` jobs never emit (A39): they are visible in the dashboard, not
-      the alert, and are released when an owner email is set.
+      the alert. ``PATCH /assets/{id}`` releases the two owner holds once the
+      asset has an owner email.
 
     Rows are selected with an explicit ``order_by`` and each is resolved by id,
     so the result does not depend on the database's natural row order (SQLite
@@ -118,6 +121,7 @@ def compute_overdue_series(
             NotificationJob.state,
             NotificationJob.tier,
             NotificationJob.created_at,
+            NotificationJob.released_at,
             NotificationJob.sent_at,
             Lifecycle.finding_id,
         )
@@ -127,10 +131,10 @@ def compute_overdue_series(
     ).all()
 
     series: list[tuple[int, str, int]] = []
-    for state, tier, created_at, sent_at, finding_id in rows:
+    for state, tier, created_at, released_at, sent_at, finding_id in rows:
         if finding_id is None:
             continue  # cannot name a finding; never sets the alert
-        value = _series_value(state, created_at, sent_at, now)
+        value = _series_value(state, released_at or created_at, sent_at, now)
         if value is None:
             continue  # held, or a dropped/expired sent series: no point
         series.append((finding_id, tier, value))
@@ -139,17 +143,20 @@ def compute_overdue_series(
 
 def _series_value(
     state: str,
-    created_at: dt.datetime | None,
+    waiting_since: dt.datetime | None,
     sent_at: dt.datetime | None,
     now: dt.datetime,
 ) -> int | None:
-    """The 0/1 value for one job, or None when the job emits no point."""
+    """The 0/1 value for one job, or None when the job emits no point.
+
+    ``waiting_since`` is the job's latest release, or its creation.
+    """
     if state == NotificationState.FAILED.value:
         return 1
     if state in _PENDING_STATES:
-        if created_at is None:
+        if waiting_since is None:
             return 0
-        return 1 if (now - created_at) > _OVERDUE_WINDOW else 0
+        return 1 if (now - waiting_since) > _OVERDUE_WINDOW else 0
     if state == NotificationState.SENT.value:
         if sent_at is not None and (now - sent_at) > _SENT_SERIES_TTL:
             return None  # kept 24h after sent_at, then dropped
