@@ -7,19 +7,26 @@ alongside ``GET /assets``, ``GET /assets/{id}``, ``PATCH /assets/{id}`` and
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from vulntriage.api.security import may_accept_risk, require_session
 from vulntriage.api.service_auth import require_session_or_mcp
-from vulntriage.db.enums import ScanStatus, ScanTrigger, UserRole
-from vulntriage.db.models import Asset, AuditEntry, User
+from vulntriage.db.enums import (
+    FindingStatus,
+    NotificationState,
+    ScanStatus,
+    ScanTrigger,
+    UserRole,
+)
+from vulntriage.db.models import Asset, AuditEntry, Finding, NotificationJob, User
 from vulntriage.ingest.github import split_repository_url
 from vulntriage.ingest.ranking import rank_asset
 from vulntriage.ingest.scan import enqueue_scan
@@ -34,6 +41,17 @@ _MESSAGES = {
     "forbidden": "The request is not allowed.",
     "validation": "The request is invalid.",
 }
+
+# Holds caused by a missing owner email, so an owner email releases them. A
+# ``held: configuration error`` job is not one of them.
+_RELEASABLE_STATES = (
+    NotificationState.HELD_OWNERLESS.value,
+    NotificationState.HELD_OWNER_EMAIL_MISSING.value,
+)
+
+
+def _now() -> dt.datetime:
+    return dt.datetime.now(dt.UTC)
 
 
 def _error(code: str, status_code: int) -> HTTPException:
@@ -318,9 +336,36 @@ def _apply_update(session: Session, asset: Asset, provided: dict[str, Any], user
 def _release_held_jobs(session: Session, asset: Asset) -> None:
     """Release ownerless / owner-email-missing jobs once the asset has an owner email.
 
-    v1 scope has no notification jobs yet (tasks 10a/37), so this is a
-    no-op placeholder that the delivery work will fill in. Kept here so the
-    release point is explicit in the update path.
+    Called after a real change, in the caller's transaction. A released job is
+    ``pending`` with no error code and a new ``released_at``; the delivery
+    worker's next poll sends it, so nothing is sent here. Only the job of the
+    current lifecycle of an ``open`` or ``risk accepted`` finding is released: a
+    ``fixed`` or ``withdrawn`` finding's job, a job from before a reopen (E7) and
+    a ``held: configuration error`` job stay held.
+
+    The asset change is flushed first, so this transaction holds the asset's row
+    lock (on SQLite, the write lock) before it looks for held jobs. The worker
+    takes the same lock before it writes a hold (``DeliveryWorker._confirm_hold``),
+    so a hold is either committed and seen here, or checked against this change.
     """
-    # Jobs and lifecycles that would be released are built in later tasks.
-    return
+    session.flush()
+    # Read the column, not the loaded object: a concurrent update may have
+    # changed the email before this transaction got the lock.
+    email = session.scalar(select(Asset.owner_email).where(Asset.id == asset.id))
+    if not (email or "").strip():
+        return
+    current_lifecycles = select(Finding.current_lifecycle_id).where(
+        Finding.asset_id == asset.id,
+        Finding.status.in_((FindingStatus.OPEN.value, FindingStatus.RISK_ACCEPTED.value)),
+    )
+    session.execute(
+        update(NotificationJob)
+        .where(
+            NotificationJob.state.in_(_RELEASABLE_STATES),
+            NotificationJob.lifecycle_id.in_(current_lifecycles),
+        )
+        .values(
+            state=NotificationState.PENDING.value, last_error_code=None, released_at=_now()
+        )
+        .execution_options(synchronize_session=False)
+    )
