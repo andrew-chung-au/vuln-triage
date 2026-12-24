@@ -396,6 +396,13 @@ describe("finding detail", () => {
     expect(box()).toHaveTextContent("no fixed version");
   });
 
+  it("mutes the labels of the installed and affected versions, but not the one on green", async () => {
+    await open(finding("1", { fixedVersion: "9.9.9", affectedRanges: [{ range: "< 9.9.9", fixedVersion: "9.9.9" }] }));
+    expect(screen.getByRole("heading", { name: "Installed" })).toHaveClass("text-muted-foreground");
+    expect(screen.getByRole("heading", { name: /^Affected range/ })).toHaveClass("text-muted-foreground");
+    expect(screen.getByRole("heading", { name: "Fixed version" })).not.toHaveClass("text-muted-foreground");
+  });
+
   it("shows API text as plain text, with the advisory as the only link to another site", async () => {
     const evil = "<img src=x> https://evil.example/ [x](https://evil.example)";
     await open(finding("1", {
@@ -406,6 +413,21 @@ describe("finding detail", () => {
     expect(document.querySelector('img[src="x"]')).toBeNull();
     const external = screen.getAllByRole("link").map((a) => a.getAttribute("href")!).filter((href) => !href.startsWith("/"));
     expect(external).toEqual(["https://osv.dev/vulnerability/X"]);
+  });
+});
+
+describe("back links", () => {
+  it.each([
+    ["/findings/f1", "← Findings", "/findings"],
+    ["/findings/f1/accept", "← Back to finding", "/findings/f1"],
+    ["/assets/new", "← Assets", "/assets"],
+  ])("%s has the link %j, with the arrow drawn once, as an icon", async (path, name, href) => {
+    renderApp(path);
+    const link = await screen.findByRole("link", { name });
+    expect(link).toHaveAttribute("href", href);
+    expect(link.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(1);
+    // The character is not in the packaged fonts, so it must take no space.
+    expect(screen.getByText(name)).toHaveClass("first-letter:text-[0px]");
   });
 });
 
@@ -420,6 +442,24 @@ describe("accept risk", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/findings/f1"));
     expect(accept).not.toHaveBeenCalled();
     expect((await mockServices.getFinding("f1")).status).toBe("open");
+  });
+
+  it("sets the notice in the body font and the reason label in the mono font", async () => {
+    renderApp("/findings/f1/accept");
+    const notice = await screen.findByText(/human decision recorded permanently/);
+    expect(notice).toHaveClass("type-small", "font-medium");
+    expect(notice).not.toHaveClass("type-mono-sm");
+    const label = screen.getByText("Reason (required)");
+    expect(label).toHaveClass("font-mono", "font-medium");
+    expect(label).not.toHaveClass("font-semibold");
+  });
+
+  it("keeps the back link and says what went wrong when the finding cannot be loaded", async () => {
+    vi.spyOn(mockServices, "getFinding").mockRejectedValue(failure());
+    renderApp("/findings/f1/accept");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The finding could not be loaded");
+    expect(screen.getByRole("link", { name: "← Back to finding" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Reason/)).toBeNull();
   });
 });
 
