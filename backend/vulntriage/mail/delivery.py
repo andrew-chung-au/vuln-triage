@@ -28,9 +28,13 @@ Job state transitions (``NotificationState``):
   is not the verified sender (``I-OWNER-SENDER``): nothing is delivered and the
   job is held rather than retried against the same bad configuration.
 
-A held job is released by a later change that fixes the cause (e.g. setting an
-owner email); that re-enqueues it as ``pending`` (``I-ASSET-UPDATE``), which is
-the asset-update path's job, not this worker's.
+A ``held: ownerless`` or ``held: owner email missing`` job is released to
+``pending`` by ``PATCH /assets/{id}`` once the asset has an owner email
+(``I-ASSET-UPDATE``); this worker's next poll then sends it. The worker releases
+no held job itself. An email can be saved while the worker is about to hold the
+job, so before writing one of these two holds it locks the asset and reads the
+owner again (``_confirm_hold``); if there is an email by then, the job stays as
+it was and the next poll sends it. The asset row is not locked during a send.
 """
 
 from __future__ import annotations
@@ -42,7 +46,7 @@ import time
 from collections.abc import Callable
 
 from opentelemetry.trace import Span
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from vulntriage.db.enums import NotificationKind, NotificationState
@@ -162,7 +166,7 @@ class DeliveryWorker:
         next poll (the acceptance criterion). Each job is handled in its own
         transaction so one bad job does not roll back another. Safe to call
         repeatedly: a ``sent`` job is never re-selected, and a ``held`` job stays
-        held until something releases it.
+        held until an asset change releases it.
         """
         sent = 0
         with self._factory() as session:
@@ -204,6 +208,12 @@ class DeliveryWorker:
             asset, finding, advisory = context
             hold = self._hold_reason(asset)
             if hold is not None:
+                hold = self._confirm_hold(session, job, asset)
+                if hold is None:
+                    # An owner email was saved after the first read. End the
+                    # transaction (it holds the asset lock); the next poll sends.
+                    session.rollback()
+                    return False
                 with span_from_traceparent(
                     "notification.deliver", job.traceparent, _span_attributes(job, finding)
                 ) as current:
@@ -372,6 +382,33 @@ class DeliveryWorker:
         if not has_email:
             return NotificationState.HELD_OWNER_EMAIL_MISSING  # A21
         return None
+
+    def _confirm_hold(
+        self, session: Session, job: NotificationJob, asset: Asset
+    ) -> NotificationState | None:
+        """Lock the asset, read it again and return the hold to write, or None.
+
+        The lock is an ``UPDATE`` that changes nothing, because it works on both
+        databases: Postgres takes the row lock and SQLite, which ignores ``FOR
+        UPDATE``, takes its write lock. Either one waits for an asset change that
+        is not committed yet, so the read after it sees that change; a later asset
+        change waits for this transaction, then finds the committed hold and
+        releases it. The caller must end the transaction promptly.
+
+        It cannot deadlock with an asset change: both lock the asset before the
+        job, and this transaction holds no other lock when it waits here.
+        """
+        session.execute(
+            update(Asset)
+            .where(Asset.id == asset.id)
+            .values(owner_email=Asset.owner_email)
+            .execution_options(synchronize_session=False)
+        )
+        session.refresh(asset)
+        session.refresh(job)
+        if job.state not in _DELIVERABLE_STATES:
+            return None  # finished by a concurrent poll while this one waited
+        return self._hold_reason(asset)
 
     @staticmethod
     def _mark_held(
