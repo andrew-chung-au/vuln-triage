@@ -3,6 +3,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { AffectedRanges } from "@/components/vt/AffectedRanges";
 import { AuditTrail } from "@/components/vt/AuditTrail";
+import { BackLink } from "@/components/vt/BackLink";
 import { Flag, KevFlag, StatusBadge, TierBadge, formatDate, formatEpss, formatVersions } from "@/components/vt/Badges";
 import { Icon, type IconName } from "@/components/vt/Icons";
 import { Panel } from "@/components/vt/Panel";
@@ -31,7 +32,7 @@ function Detail() {
     <div className="flex flex-col gap-4 lg:gap-6">
       <LiveStatus>{f ? "Finding loaded" : isError ? "" : "Loading finding…"}</LiveStatus>
       {(f || !isError) && (
-        <Link to="/findings" className="type-mono-sm w-fit rounded-sm text-muted-foreground hover:text-foreground hover:underline">← Findings</Link>
+        <BackLink to="/findings">Findings</BackLink>
       )}
       {isError && (
         <ErrorPanel title={f ? "The finding could not be refreshed" : "The finding could not be loaded"} error={error} onRetry={canRetry ? () => void refetch() : undefined}>
@@ -122,10 +123,10 @@ function WhyThisRank({ f }: { f: FindingWithAsset }) {
   );
 }
 
-function VersionBox({ title, className, children }: { title: string; className?: string; children: React.ReactNode }) {
+function VersionBox({ title, fixed, className, children }: { title: string; fixed?: boolean; className?: string; children: React.ReactNode }) {
   return (
-    <div className={cn("flex min-w-0 flex-col gap-1.5 rounded-md border-2 p-3", className)}>
-      <h3 className="type-mono-sm uppercase">{title}</h3>
+    <div className={cn("flex min-w-0 flex-col gap-1.5 rounded-md border-2 p-3", fixed && "bg-fixed text-fixed-foreground", className)}>
+      <h3 className={cn("type-mono-sm uppercase", !fixed && "text-muted-foreground")}>{title}</h3>
       {children}
     </div>
   );
@@ -149,7 +150,7 @@ function Versions({ f }: { f: FindingWithAsset }) {
           <AffectedRanges ranges={f.affectedRanges} />
         </VersionBox>
         {f.fixedVersion ? (
-          <VersionBox title="Fixed version" className="bg-fixed text-fixed-foreground">
+          <VersionBox title="Fixed version" fixed>
             <span className="type-h2">{f.fixedVersion}</span>
           </VersionBox>
         ) : (

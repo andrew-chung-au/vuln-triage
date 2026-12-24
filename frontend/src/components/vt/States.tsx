@@ -32,11 +32,21 @@ export function ErrorPanel({
 }
 
 /** A standing amber notice. It is information, not an error, so it is not an alert. */
-export function Banner({ icon = "alert", className, children }: { icon?: IconName; className?: string; children: React.ReactNode }) {
+export function Banner({
+  icon = "alert",
+  className,
+  textClassName = "type-mono-sm",
+  children,
+}: {
+  icon?: IconName;
+  className?: string;
+  textClassName?: string;
+  children: React.ReactNode;
+}) {
   return (
     <div className={cn("flex items-start gap-2 rounded-md border-2 border-ink bg-notice p-3 text-notice-foreground", className)}>
       <Icon name={icon} className="size-[18px]" />
-      <p className="type-mono-sm min-w-0">{children}</p>
+      <p className={cn("min-w-0", textClassName)}>{children}</p>
     </div>
   );
 }

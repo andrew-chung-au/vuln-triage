@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { BackLink } from "@/components/vt/BackLink";
 import { TierBadge, formatVersions } from "@/components/vt/Badges";
 import { Banner, ErrorPanel, LiveStatus, Skeleton, errorMessage } from "@/components/vt/States";
 import { validateRiskReason } from "@/lib/validation";
@@ -27,10 +28,14 @@ function Accept() {
   const canRetry = !(error instanceof ServiceError && error.code === "not_found");
 
   return (
-    <div className="flex flex-col gap-4 lg:gap-6">
-      <LiveStatus>{f ? "Finding loaded" : isError ? "" : "Loading finding…"}</LiveStatus>
-      <Link to="/findings/$findingId" params={{ findingId }} className="type-mono-sm w-fit rounded-sm text-muted-foreground hover:text-foreground hover:underline">← Back to finding</Link>
-      <div className="mx-auto w-full max-w-lg lg:mt-12">
+    // Equal space above and below centres the card. The back link is in the space
+    // above, which never gets smaller than the link, so the card cannot cover it.
+    <div className="grid flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(auto,1fr)_auto_minmax(0,1fr)]">
+      <div className="pb-4">
+        <LiveStatus>{f ? "Finding loaded" : isError ? "" : "Loading finding…"}</LiveStatus>
+        <BackLink to="/findings/$findingId" params={{ findingId }}>Back to finding</BackLink>
+      </div>
+      <div className="mx-auto w-full max-w-lg">
         {f ? (
           <div className="flex flex-col gap-4 rounded-md border-2 bg-card p-6 shadow-hard lg:gap-6 lg:p-8">
             <header className="flex items-center justify-between gap-3">
@@ -81,14 +86,14 @@ function AcceptForm({ f }: { f: FindingWithAsset }) {
 
   return (
     <>
-      <Banner>This is a human decision recorded permanently in the audit trail with your identity and timestamp.</Banner>
+      <Banner textClassName="type-small font-medium">This is a human decision recorded permanently in the audit trail with your identity and timestamp.</Banner>
       <form onSubmit={submit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="reason">Reason (required)</Label>
+          <Label htmlFor="reason" className="font-mono text-xs/4 font-medium">Reason (required)</Label>
           <Textarea id="reason" rows={4} value={reason} aria-invalid={error !== null} onChange={(e) => { setReason(e.target.value); setError(null); }} />
         </div>
         {error && <p role="alert" className="type-small text-danger">{error}</p>}
-        <div className="flex flex-col gap-3 sm:flex-row-reverse sm:border-t-2 sm:pt-4">
+        <div className="flex flex-col gap-2 sm:flex-row-reverse sm:border-t-2 sm:pt-3">
           <Button type="submit" disabled={busy}>Accept risk</Button>
           <Button asChild variant="outline">
             <Link to="/findings/$findingId" params={{ findingId: f.id }}>Cancel</Link>

@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { BackLink } from "@/components/vt/BackLink";
 import { validateAssetName, validateOwnerEmail, validateRepositoryUrl } from "@/lib/validation";
 import { ServiceError, services, type Criticality } from "@/services";
 
@@ -48,7 +49,7 @@ function NewAsset() {
 
   return (
     <div className="flex max-w-xl flex-col gap-4 lg:gap-6">
-      <Link to="/assets" className="type-mono-sm w-fit rounded-sm text-muted-foreground hover:text-foreground hover:underline">← Assets</Link>
+      <BackLink to="/assets">Assets</BackLink>
       <h1 className="type-h1">Register asset</h1>
       <form onSubmit={submit} className="flex flex-col gap-4 rounded-md border-2 bg-card p-4 shadow-hard lg:p-6">
         <div className="space-y-1.5"><Label htmlFor="name">Name (required)</Label><Input id="name" className="font-mono" value={name} onChange={(e) => { setName(e.target.value); setError(null); }} /></div>

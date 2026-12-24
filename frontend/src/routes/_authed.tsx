@@ -53,7 +53,7 @@ function AuthedLayout() {
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-[1360px] flex-1 p-4 lg:p-8">
+      <main className="mx-auto flex w-full max-w-[1360px] flex-1 flex-col p-4 lg:p-8">
         <Outlet />
       </main>
     </div>
