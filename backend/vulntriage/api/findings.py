@@ -104,8 +104,9 @@ def _accept_if_open(session: Session, finding_id: int) -> bool:
     One ``UPDATE`` checks and writes, so a status committed after the finding was
     read is seen (#291). On Postgres it waits for a re-scan that has changed the
     finding and not committed, then checks the committed status. It locks only this
-    finding, and must stay the transaction's first lock, so it cannot be part of a
-    deadlock.
+    finding, and must stay the transaction's first lock, so it adds no lock order of
+    its own. While re-scans, refreshes and asset changes can deadlock with each other
+    (#292), Postgres can cancel an acceptance that is waiting among them.
     """
     result = session.execute(
         update(Finding)
