@@ -21,6 +21,9 @@ Every status change writes an append-only ``AuditEntry`` with the previous
 value, actor ``re-scan`` and source ``OSV`` (creation records actor/timestamp
 only). No automated component ever sets ``risk accepted`` (US-11): the re-scan
 only *restores* an acceptance a human previously recorded, naming that entry.
+
+A person can accept the risk after the re-scan has read the finding, so a status
+change starts from the stored status, not the one read earlier (``_lock_and_reload``).
 """
 
 from __future__ import annotations
@@ -28,7 +31,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from vulntriage.db.enums import FindingStatus, Tier
@@ -156,6 +159,8 @@ def apply_rescan(session: Session, finding: Finding, state: MatchState) -> None:
     The fixed version and (while in range) the dependency links are refreshed on
     every scan; the status transitions follow the spec's finding-status table.
     """
+    if _changes_status(finding.status, state):
+        _lock_and_reload(session, finding)
     finding.fixed_version = state.fixed_version
     status = finding.status
 
@@ -178,6 +183,38 @@ def apply_rescan(session: Session, finding: Finding, state: MatchState) -> None:
     # Out of every live range: the upgrade cleared it (US-10, E8).
     if status in (FindingStatus.OPEN.value, FindingStatus.RISK_ACCEPTED.value):
         _to_fixed(session, finding)
+
+
+def _changes_status(status: str, state: MatchState) -> bool:
+    """Whether this scan moves a finding with this status to another one.
+
+    The answer is the same for ``open`` and ``risk accepted``. An acceptance is the
+    only status change that can overlap a re-scan, so a status read before one
+    still gives the right answer.
+    """
+    if state.all_withdrawn:
+        return status != FindingStatus.WITHDRAWN.value
+    if state.in_range:
+        return status in (FindingStatus.FIXED.value, FindingStatus.WITHDRAWN.value)
+    return status != FindingStatus.FIXED.value
+
+
+def _lock_and_reload(session: Session, finding: Finding) -> None:
+    """Lock the finding and read it again, so its status is the one being replaced.
+
+    The lock is an ``UPDATE`` that changes nothing, because SQLite ignores ``FOR
+    UPDATE``. It waits for an acceptance that is not committed yet, and the read
+    after it sees that acceptance. The re-scan's own status change would take the
+    same lock a moment later and hold it through the KEV and EPSS calls, so call
+    this only when the status changes: other findings stay unlocked in those calls.
+    """
+    session.execute(
+        update(Finding)
+        .where(Finding.id == finding.id)
+        .values(status=Finding.status)
+        .execution_options(synchronize_session=False)
+    )
+    session.refresh(finding)
 
 
 def _to_withdrawn(session: Session, finding: Finding) -> None:
