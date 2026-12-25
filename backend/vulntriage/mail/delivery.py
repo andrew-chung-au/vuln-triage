@@ -32,10 +32,11 @@ A ``held: ownerless`` or ``held: owner email missing`` job is released to
 ``pending`` once the asset has an owner email: by ``PATCH /assets/{id}``
 (``I-ASSET-UPDATE``), or, if the finding was ``withdrawn`` then, by the re-scan
 that restores it (``I-OWNER-ONCE``). This worker's next poll then sends it. The
-worker releases no held job itself. An email can be saved while the worker is about to hold the
-job, so before writing one of these two holds it locks the asset and reads the
-owner again (``_confirm_hold``); if there is an email by then, the job stays as
-it was and the next poll sends it. The asset row is not locked during a send.
+worker releases no held job itself. An email can be saved while the worker is
+about to hold the job, so before writing one of these two holds it locks the
+asset and reads the owner again (``_confirm_hold``); if there is an email by
+then, the job stays as it was and the next poll sends it. The asset row is not
+locked during a send.
 
 Only a *current* job is claimed or given an owner hold
 (``db.queries.current_lifecycle_ids``): its finding is ``open`` or ``risk
