@@ -29,12 +29,14 @@ Job state transitions (``NotificationState``):
   job is held rather than retried against the same bad configuration.
 
 A ``held: ownerless`` or ``held: owner email missing`` job is released to
-``pending`` by ``PATCH /assets/{id}`` once the asset has an owner email
-(``I-ASSET-UPDATE``); this worker's next poll then sends it. The worker releases
-no held job itself. An email can be saved while the worker is about to hold the
-job, so before writing one of these two holds it locks the asset and reads the
-owner again (``_confirm_hold``); if there is an email by then, the job stays as
-it was and the next poll sends it. The asset row is not locked during a send.
+``pending`` once the asset has an owner email: by ``PATCH /assets/{id}``
+(``I-ASSET-UPDATE``), or, if the finding was ``withdrawn`` then, by the re-scan
+that restores it (``I-OWNER-ONCE``). This worker's next poll then sends it. The
+worker releases no held job itself. An email can be saved while the worker is
+about to hold the job, so before writing one of these two holds it locks the
+asset and reads the owner again (``_confirm_hold``); if there is an email by
+then, the job stays as it was and the next poll sends it. The asset row is not
+locked during a send.
 
 Only a *current* job is claimed or given an owner hold
 (``db.queries.current_lifecycle_ids``): its finding is ``open`` or ``risk
@@ -176,8 +178,8 @@ class DeliveryWorker:
         next poll (the acceptance criterion). Each job is handled in its own
         transaction so one bad job does not roll back another. Safe to call
         repeatedly: a ``sent`` job is never re-selected, a ``held`` job stays held
-        until an asset change releases it, and a job that is not current is left
-        as it is.
+        until an asset change or a re-scan releases it, and a job that is not
+        current is left as it is.
         """
         sent = 0
         with self._factory() as session:
@@ -452,8 +454,9 @@ class DeliveryWorker:
         change waits for this transaction, then finds the committed hold and
         releases it. The caller must end the transaction promptly.
 
-        It cannot deadlock with an asset change: both lock the asset before the
-        job, and this transaction holds no other lock when it waits here.
+        It cannot deadlock with an asset change or a re-scan's release: they lock
+        the asset before the job too, and this transaction holds no other lock when
+        it waits here.
         """
         session.execute(
             update(Asset)

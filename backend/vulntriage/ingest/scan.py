@@ -23,7 +23,11 @@ from vulntriage.ingest.github import (
     split_repository_url,
 )
 from vulntriage.ingest.matcher import match_asset
-from vulntriage.ingest.notifications import create_top_tier_jobs
+from vulntriage.ingest.notifications import (
+    create_top_tier_jobs,
+    release_restored_jobs,
+    withdrawn_finding_ids,
+)
 from vulntriage.ingest.osv import FeedUnavailable, OsvClientProtocol
 from vulntriage.ingest.ranking import rank_asset
 from vulntriage.ingest.signals import EpssClientProtocol, KevClientProtocol, enrich_asset
@@ -307,6 +311,7 @@ def _execute(
 
     has_findings = False
     if osv_client is not None:
+        withdrawn_before = withdrawn_finding_ids(session, asset.id)
         try:
             with span("osv.query", {"vt.asset.id": str(asset.id)}):
                 has_findings = match_asset(session, asset.id, osv_client)
@@ -334,6 +339,10 @@ def _execute(
         # duplicate. Delivery is the task-37 worker. This opens the
         # notification.enqueue span (task 23) and stores its traceparent.
         create_top_tier_jobs(session, asset.id)
+        # E4 (#285): a restored finding resumes its lifecycle, whose job may be
+        # held although the asset has an owner email by now. After the feed calls,
+        # because this locks the asset until the commit.
+        release_restored_jobs(session, asset.id, withdrawn_before)
 
     status = status_for_result(warnings, has_findings)
     scan.warnings = [w.as_dict() for w in warnings]

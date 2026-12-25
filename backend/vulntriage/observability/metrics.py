@@ -109,8 +109,8 @@ def compute_overdue_series(
     - ``sent`` → 0, kept only for 24 hours after ``sent_at`` and then dropped,
       so the series set stays bounded.
     - ``held: *`` jobs never emit (A39): they are visible in the dashboard, not
-      the alert. ``PATCH /assets/{id}`` releases the two owner holds once the
-      asset has an owner email.
+      the alert. Once the asset has an owner email, ``PATCH /assets/{id}`` or the
+      re-scan that restores a withdrawn finding releases the two owner holds.
     - an unsent job that is not current (``current_lifecycle_ids``: its finding
       is ``fixed`` or ``withdrawn``, or has moved on to a later lifecycle) never
       emits, because it is not delivered. If the finding is reinstated, the job

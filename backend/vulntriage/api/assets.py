@@ -14,20 +14,19 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from vulntriage.api.security import may_accept_risk, require_session
 from vulntriage.api.service_auth import require_session_or_mcp
 from vulntriage.db.enums import (
-    NotificationState,
     ScanStatus,
     ScanTrigger,
     UserRole,
 )
-from vulntriage.db.models import Asset, AuditEntry, Finding, NotificationJob, User
-from vulntriage.db.queries import current_lifecycle_ids
+from vulntriage.db.models import Asset, AuditEntry, User
 from vulntriage.ingest.github import split_repository_url
+from vulntriage.ingest.notifications import release_held_jobs
 from vulntriage.ingest.ranking import rank_asset
 from vulntriage.ingest.scan import enqueue_scan
 from vulntriage.worker import ScanWorker
@@ -41,13 +40,6 @@ _MESSAGES = {
     "forbidden": "The request is not allowed.",
     "validation": "The request is invalid.",
 }
-
-# Holds caused by a missing owner email, so an owner email releases them. A
-# ``held: configuration error`` job is not one of them.
-_RELEASABLE_STATES = (
-    NotificationState.HELD_OWNERLESS.value,
-    NotificationState.HELD_OWNER_EMAIL_MISSING.value,
-)
 
 
 def _now() -> dt.datetime:
@@ -336,34 +328,12 @@ def _apply_update(session: Session, asset: Asset, provided: dict[str, Any], user
 def _release_held_jobs(session: Session, asset: Asset) -> None:
     """Release ownerless / owner-email-missing jobs once the asset has an owner email.
 
-    Called after a real change, in the caller's transaction. A released job is
-    ``pending`` with no error code and a new ``released_at``; the delivery
-    worker's next poll sends it, so nothing is sent here. Only a current job (see
-    ``current_lifecycle_ids``) is released: a ``fixed`` or ``withdrawn`` finding's
-    job, a job from before a reopen (E7) and a ``held: configuration error`` job
-    stay held.
+    Called after a real change, in the caller's transaction. ``release_held_jobs``
+    has the rule. A ``fixed`` or ``withdrawn`` finding's job stays held here; if the
+    finding is reinstated, the re-scan that restores it releases the job.
 
     The asset change is flushed first, so this transaction holds the asset's row
-    lock (on SQLite, the write lock) before it looks for held jobs. The worker
-    takes the same lock before it writes a hold (``DeliveryWorker._confirm_hold``),
-    so a hold is either committed and seen here, or checked against this change.
+    lock (on SQLite, the write lock) before it looks for held jobs.
     """
     session.flush()
-    # Read the column, not the loaded object: a concurrent update may have
-    # changed the email before this transaction got the lock.
-    email = session.scalar(select(Asset.owner_email).where(Asset.id == asset.id))
-    if not (email or "").strip():
-        return
-    session.execute(
-        update(NotificationJob)
-        .where(
-            NotificationJob.state.in_(_RELEASABLE_STATES),
-            NotificationJob.lifecycle_id.in_(
-                current_lifecycle_ids().where(Finding.asset_id == asset.id)
-            ),
-        )
-        .values(
-            state=NotificationState.PENDING.value, last_error_code=None, released_at=_now()
-        )
-        .execution_options(synchronize_session=False)
-    )
+    release_held_jobs(session, asset.id, _now())
