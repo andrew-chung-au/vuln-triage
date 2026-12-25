@@ -1,12 +1,13 @@
-"""Top-tier notification-job creation (issue #83, task 10a).
+"""Top-tier notification jobs: creation (issue #83, task 10a) and release from a hold.
 
 When a finding is ``open`` and in the top tier (``P1``, US-8), the backend
 creates exactly one ``top tier`` ``NotificationJob`` per finding lifecycle, with
 the idempotency key from ``docs/architecture.md`` § Routing and notifications:
 ``(lifecycle id, kind)`` for ``top tier``. A second refresh or a retry creates
 no duplicate (the ``idempotency_key`` unique constraint enforces it). Delivery
-(claim, email, ``sent``/``failed``) is the task-37 worker; this module only
-creates the job and marks the lifecycle's P1 entry.
+(claim, email, ``sent``/``failed``) is the task-37 worker; this module creates
+the job, marks the lifecycle's P1 entry, and releases a job held for a missing
+owner email (``release_held_jobs``: #281, #285).
 
 ``due_at`` follows the A27 windows (P1 7 days, P2 14, P3 30, P4 90) from the
 lifecycle start. The ``traceparent`` is the W3C context of the
@@ -17,8 +18,9 @@ non-zero value, never null, and never changes once set.
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -31,7 +33,8 @@ from vulntriage.db.enums import (
     NotificationState,
     Tier,
 )
-from vulntriage.db.models import Finding, Lifecycle, NotificationJob
+from vulntriage.db.models import Asset, Finding, Lifecycle, NotificationJob
+from vulntriage.db.queries import current_lifecycle_ids
 
 # A27 US-9 windows from the lifecycle start, by the finding's tier.
 _DUE_WINDOW = {
@@ -42,6 +45,13 @@ _DUE_WINDOW = {
 }
 
 TOP_TIER = Tier.P1.value
+
+# Holds caused by a missing owner email, so an owner email releases them. A
+# ``held: configuration error`` job is not one of them.
+_RELEASABLE_STATES = (
+    NotificationState.HELD_OWNERLESS.value,
+    NotificationState.HELD_OWNER_EMAIL_MISSING.value,
+)
 
 
 def _now() -> dt.datetime:
@@ -118,3 +128,85 @@ def _create_top_tier_jobs(session: Session, asset_id: int, traceparent: str) -> 
             continue
         created += 1
     return created
+
+
+def release_held_jobs(
+    session: Session,
+    asset_id: int,
+    released_at: dt.datetime,
+    *,
+    finding_ids: Sequence[int] | None = None,
+) -> None:
+    """Release the asset's owner holds to ``pending`` if it has an owner email.
+
+    The one release rule, used by ``PATCH /assets/{id}`` for the whole asset and by
+    a re-scan for only the given ``finding_ids``. Only a current job
+    (``current_lifecycle_ids``) held for a missing owner or owner email is released;
+    a ``held: configuration error`` job is not. A released job has no error code and
+    the given ``released_at``. Nothing is sent here: the delivery worker's next poll
+    does that.
+
+    The caller already holds the asset's row lock (on SQLite, the write lock) in
+    this transaction. The worker takes the same lock before it writes a hold
+    (``DeliveryWorker._confirm_hold``), so a hold is either committed and seen here,
+    or checked against the stored owner afterwards.
+    """
+    # Read the column, not a loaded asset: a concurrent update may have changed the
+    # email before this transaction got the lock.
+    email = session.scalar(select(Asset.owner_email).where(Asset.id == asset_id))
+    if not (email or "").strip():
+        return
+    lifecycle_ids = current_lifecycle_ids().where(Finding.asset_id == asset_id)
+    if finding_ids is not None:
+        lifecycle_ids = lifecycle_ids.where(Finding.id.in_(finding_ids))
+    session.execute(
+        update(NotificationJob)
+        .where(
+            NotificationJob.state.in_(_RELEASABLE_STATES),
+            NotificationJob.lifecycle_id.in_(lifecycle_ids),
+        )
+        .values(
+            state=NotificationState.PENDING.value, last_error_code=None, released_at=released_at
+        )
+        .execution_options(synchronize_session=False)
+    )
+
+
+def withdrawn_finding_ids(session: Session, asset_id: int) -> list[int]:
+    """The asset's ``withdrawn`` findings: those a re-scan could restore."""
+    return list(
+        session.scalars(
+            select(Finding.id).where(
+                Finding.asset_id == asset_id, Finding.status == FindingStatus.WITHDRAWN.value
+            )
+        )
+    )
+
+
+def release_restored_jobs(
+    session: Session, asset_id: int, withdrawn_before: Sequence[int]
+) -> None:
+    """Release the held jobs of the findings this re-scan restored (E4).
+
+    ``withdrawn_before`` are the findings that were ``withdrawn`` when the re-scan
+    began matching. Which of them are restored is read from the database, because
+    ``create_top_tier_jobs`` can roll the restore back. If there are none, the asset
+    is not locked.
+
+    Call this after the last feed call, since the asset stays locked until the
+    commit. The lock waits for an asset change that is not committed yet, so the
+    email read after it is that change's; a later asset change waits for this
+    re-scan, then sees the restored finding and releases the job itself. The lock is
+    an ``UPDATE`` that changes nothing because SQLite ignores ``FOR UPDATE``.
+    """
+    restored = current_lifecycle_ids().where(Finding.id.in_(withdrawn_before))
+    if not withdrawn_before or session.scalar(restored.limit(1)) is None:
+        return
+    session.execute(
+        update(Asset)
+        .where(Asset.id == asset_id)
+        .values(owner_email=Asset.owner_email)
+        .execution_options(synchronize_session=False)
+    )
+    # The findings among these that are still withdrawn have no current job.
+    release_held_jobs(session, asset_id, _now(), finding_ids=withdrawn_before)
