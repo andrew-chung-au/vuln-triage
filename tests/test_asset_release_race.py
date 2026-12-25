@@ -1,4 +1,5 @@
-"""I-ASSET-UPDATE: an owner email saved while the worker is holding the job (#281).
+"""I-ASSET-UPDATE: an owner email saved while the worker is holding the job (#281),
+and two asset changes at once (#287).
 
 ``PATCH /assets/{id}`` and the delivery worker run here on two real connections
 to one database: Postgres when ``VT_TEST_DATABASE_URL`` is set, else a SQLite
@@ -14,12 +15,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from auth_helpers import CSRF
 from test_asset_release import (
     EMAIL,
+    EMAIL_MISSING,
     OWNERLESS,
     PENDING,
     SENT,
@@ -205,6 +209,68 @@ def test_email_change_that_arrives_while_the_hold_is_not_committed(
     row = job_row(factory, job)
     assert row["state"] == PENDING and row["released_at"] is not None
     _assert_sent_exactly_once(factory, worker, sink, job)
+
+
+OLD_EMAIL = "old.owner@team.example"
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "final_email", "state_after_both", "state_after_polls", "messages"),
+    [
+        ({"ownerEmail": EMAIL}, {"ownerEmail": None}, None, PENDING, EMAIL_MISSING, []),
+        ({"ownerEmail": None}, {"ownerEmail": EMAIL}, EMAIL, PENDING, SENT, [EMAIL]),
+        ({"ownerEmail": None}, {"criticality": "low"}, None, EMAIL_MISSING, EMAIL_MISSING, []),
+    ],
+    ids=["set-then-clear", "clear-then-set", "clear-then-criticality"],
+)
+def test_two_asset_changes_that_both_read_the_asset_before_either_commits(
+    factory, monkeypatch, first, second, final_email, state_after_both, state_after_polls, messages
+) -> None:  # type: ignore[no-untyped-def]
+    """The second change pauses after it read the asset, until the first has finished (#287).
+
+    So neither waits for SQLite's file lock, and mail is only sent afterwards.
+    """
+    asset_id = seed_asset(factory, name="Ada", email=OLD_EMAIL)
+    job = seed_job(factory, asset_id, state=EMAIL_MISSING)
+    before = job_row(factory, job)
+    first_client = lead_client(factory)
+    second_client = TestClient(first_client.app, headers=CSRF, cookies=first_client.cookies)
+    has_read, may_continue = threading.Event(), threading.Event()
+    apply_update = assets_api._apply_update
+    emails_read: list[str | None] = []
+
+    def pause_the_second(session: Session, asset: Asset, provided: Any, user: Any) -> bool:
+        emails_read.append(asset.owner_email)
+        if len(emails_read) == 1:  # the second change is started first
+            has_read.set()
+            _wait(may_continue)
+        return apply_update(session, asset, provided, user)
+
+    monkeypatch.setattr(assets_api, "_apply_update", pause_the_second)
+    second_change = Side(lambda: patch(second_client, asset_id, **second))
+    try:
+        _wait(has_read)
+        Side(lambda: patch(first_client, asset_id, **first)).finish()
+    finally:
+        may_continue.set()
+    second_change.finish()
+
+    assert emails_read == [OLD_EMAIL, OLD_EMAIL]
+    with factory() as session:
+        asset = session.get(Asset, asset_id)
+        assert asset.owner_email == final_email
+        assert asset.criticality == second.get("criticality", "high")
+    after = job_row(factory, job)
+    assert after["state"] == state_after_both
+    if state_after_both == EMAIL_MISSING:
+        assert after == before
+
+    sink = RecordingTransport(VERIFIED_SENDER)
+    worker = DeliveryWorker(factory, transport=sink)
+    worker.deliver_pending()
+    worker.deliver_pending()
+    assert job_row(factory, job)["state"] == state_after_polls
+    assert [m.recipient for m in sink.sent] == messages
 
 
 def test_the_asset_is_not_locked_while_mail_is_sent(factory) -> None:  # type: ignore[no-untyped-def]
