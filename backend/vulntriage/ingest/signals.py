@@ -166,7 +166,7 @@ def _json(response: httpx.Response, feed: str) -> Any:
         raise FeedUnavailable(f"{feed} returned invalid JSON") from exc
 
 
-def _cve_ids_with_findings(session: Session, asset_id: int) -> list[str]:
+def cve_ids_with_findings(session: Session, asset_id: int) -> list[str]:
     """The distinct CVE ids of the asset's findings' vulnerabilities, sorted."""
     rows = session.scalars(
         select(Vulnerability.cve_id)
@@ -185,16 +185,65 @@ def enrich_asset(
 ) -> None:
     """Refresh KEV and EPSS signals for every CVE the asset's findings carry.
 
-    KEV and EPSS are enriched independently: a failure of one keeps that feed's
-    last-known values and sets its stale marker (E3), and never raises to the
-    caller, so the scan status stays the OSV result. A vulnerability with no CVE
-    gets no ``Signal`` (E11).
+    Both steps in one call. A re-scan and a refresh call them separately, to take the
+    rank lock in between (``vulntriage.db.locks``).
     """
-    cve_ids = _cve_ids_with_findings(session, asset_id)
-    if not cve_ids:
-        return
-    _enrich_kev(session, cve_ids, kev_client)
-    _enrich_epss(session, cve_ids, epss_client)
+    cve_ids = cve_ids_with_findings(session, asset_id)
+    save_signals(session, asset_id, fetch_signals(cve_ids, kev_client, epss_client))
+
+
+@dataclass(frozen=True)
+class FetchedSignals:
+    """The two feeds' answers for ``cve_ids``.
+
+    An answer is None if the feed was not asked, and the ``FeedUnavailable`` if it
+    could not be fetched.
+    """
+
+    cve_ids: list[str]
+    kev: KevCatalogue | FeedUnavailable | None
+    epss: dict[str, EpssScore] | FeedUnavailable | None
+
+
+def fetch_signals(
+    cve_ids: list[str],
+    kev_client: KevClientProtocol | None,
+    epss_client: EpssClientProtocol | None,
+) -> FetchedSignals:
+    """Read KEV and EPSS for ``cve_ids``; no feed is called when there are none.
+
+    Uses no database. The feeds are independent: a failure of one does not stop the
+    other, and neither raises (E3).
+    """
+    kev: KevCatalogue | FeedUnavailable | None = None
+    epss: dict[str, EpssScore] | FeedUnavailable | None = None
+    if cve_ids and kev_client is not None:
+        try:
+            kev = kev_client.fetch_catalogue()
+        except FeedUnavailable as exc:
+            kev = exc
+    if cve_ids and epss_client is not None:
+        try:
+            epss = epss_client.fetch_scores(cve_ids)
+        except FeedUnavailable as exc:
+            epss = exc
+    return FetchedSignals(cve_ids, kev, epss)
+
+
+def save_signals(session: Session, asset_id: int, fetched: FetchedSignals) -> None:
+    """Save the fetched answers on the asset's findings' signals.
+
+    A feed that failed keeps its last-known values and gets its stale marker (E3), so
+    the scan status stays the OSV result. A vulnerability with no CVE gets no
+    ``Signal`` (E11). The asset's CVEs are read again, because the findings may have
+    changed since the fetch; a CVE that was not looked up is left as it is.
+    """
+    current = set(cve_ids_with_findings(session, asset_id))
+    cve_ids = [cve_id for cve_id in fetched.cve_ids if cve_id in current]
+    if fetched.kev is not None:
+        _save_kev(session, cve_ids, fetched.kev)
+    if fetched.epss is not None:
+        _save_epss(session, cve_ids, fetched.epss)
     session.flush()
 
 
@@ -206,12 +255,10 @@ def _signal_for(session: Session, cve_id: str) -> Signal:
     return signal
 
 
-def _enrich_kev(session: Session, cve_ids: list[str], client: KevClientProtocol | None) -> None:
-    if client is None:
-        return
-    try:
-        catalogue = client.fetch_catalogue()
-    except FeedUnavailable:
+def _save_kev(
+    session: Session, cve_ids: list[str], catalogue: KevCatalogue | FeedUnavailable
+) -> None:
+    if isinstance(catalogue, FeedUnavailable):
         # Keep last-known values; mark stale (never fetched -> kev_listed stays null).
         for cve_id in cve_ids:
             _signal_for(session, cve_id).kev_stale = True
@@ -226,12 +273,10 @@ def _enrich_kev(session: Session, cve_ids: list[str], client: KevClientProtocol 
         signal.kev_stale = False
 
 
-def _enrich_epss(session: Session, cve_ids: list[str], client: EpssClientProtocol | None) -> None:
-    if client is None:
-        return
-    try:
-        scores = client.fetch_scores(cve_ids)
-    except FeedUnavailable:
+def _save_epss(
+    session: Session, cve_ids: list[str], scores: dict[str, EpssScore] | FeedUnavailable
+) -> None:
+    if isinstance(scores, FeedUnavailable):
         for cve_id in cve_ids:
             _signal_for(session, cve_id).epss_stale = True
         return

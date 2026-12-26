@@ -15,6 +15,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from vulntriage.db.enums import FailureReason, ScanStatus, ScanTrigger
+from vulntriage.db.locks import lock_ranks
 from vulntriage.db.models import Asset, Dependency, Finding, FindingDependency, Scan
 from vulntriage.ingest.github import (
     RepositoryReader,
@@ -22,7 +23,7 @@ from vulntriage.ingest.github import (
     is_readable_path,
     split_repository_url,
 )
-from vulntriage.ingest.matcher import match_asset
+from vulntriage.ingest.matcher import affected_cve_ids, fetch_advisories, match_advisories
 from vulntriage.ingest.notifications import (
     create_top_tier_jobs,
     release_restored_jobs,
@@ -30,7 +31,13 @@ from vulntriage.ingest.notifications import (
 )
 from vulntriage.ingest.osv import FeedUnavailable, OsvClientProtocol
 from vulntriage.ingest.ranking import rank_asset
-from vulntriage.ingest.signals import EpssClientProtocol, KevClientProtocol, enrich_asset
+from vulntriage.ingest.signals import (
+    EpssClientProtocol,
+    KevClientProtocol,
+    cve_ids_with_findings,
+    fetch_signals,
+    save_signals,
+)
 from vulntriage.observability.logs import log_event
 from vulntriage.observability.tracing import current_trace_id_hex, span
 from vulntriage.ingest.models import (
@@ -285,9 +292,33 @@ def _execute(
         return
 
     now = _now()
+    # Every feed is read before the first write, so an asset change or a risk
+    # acceptance never waits for a feed call (#292).
+    if osv_client is not None:
+        try:
+            with span("osv.query", {"vt.asset.id": str(asset.id)}):
+                advisories = fetch_advisories(entries, osv_client)
+        except FeedUnavailable:
+            # E3: OSV unavailable on a scan is a feed failure, not a clean
+            # result. On a first scan there are no findings to keep yet.
+            _fail(session, scan, asset, FailureReason.FEED_UNAVAILABLE)
+            return
+        # KEV/EPSS (E3): a feed failure here marks signals stale and never
+        # raises, so it does not change the OSV scan status.
+        with span("signals.enrich", {"vt.asset.id": str(asset.id)}):
+            # The scan's new trace id is not written yet: on SQLite that would lock
+            # the file during the calls.
+            with session.no_autoflush:
+                stored = cve_ids_with_findings(session, asset.id)
+            cve_ids = sorted({*stored, *affected_cve_ids(entries, advisories)})
+            signals = fetch_signals(cve_ids, kev_client, epss_client)
+
+    # From here to the commit no feed is called. The asset is read again: it may have
+    # changed since the scan started.
+    lock_ranks(session)
     # Drop the links to the old dependency rows before replacing the set, so
     # the delete does not trip the finding_dependencies foreign key on a
-    # re-scan; match_asset re-links the still-vulnerable entries afterward.
+    # re-scan; match_advisories re-links the still-vulnerable entries afterward.
     session.execute(
         delete(FindingDependency).where(
             FindingDependency.dependency_id.in_(
@@ -312,24 +343,8 @@ def _execute(
     has_findings = False
     if osv_client is not None:
         withdrawn_before = withdrawn_finding_ids(session, asset.id)
-        try:
-            with span("osv.query", {"vt.asset.id": str(asset.id)}):
-                has_findings = match_asset(session, asset.id, osv_client)
-        except FeedUnavailable:
-            # E3: OSV unavailable on a scan is a feed failure, not a clean
-            # result. On a first scan there are no findings to keep yet.
-            session.rollback()
-            scan = session.get(Scan, scan_id)
-            asset = session.get(Asset, scan.asset_id)
-            # The rollback undid the trace id set above; set it again so the
-            # failed scan row still joins the journey trace.
-            scan.trace_id = current_trace_id_hex()
-            _fail(session, scan, asset, FailureReason.FEED_UNAVAILABLE)
-            return
-        # KEV/EPSS enrichment (E3): a feed failure here marks signals stale
-        # and never raises, so it does not change the OSV scan status.
-        with span("signals.enrich", {"vt.asset.id": str(asset.id)}):
-            enrich_asset(session, asset.id, kev_client, epss_client)
+        has_findings = match_advisories(session, asset.id, advisories)
+        save_signals(session, asset.id, signals)
         # Deterministic ranking (task 7): score every finding from the
         # signals and asset context, replacing the placeholder rank fields.
         with span("prioritise", {"vt.asset.id": str(asset.id)}):
@@ -340,8 +355,8 @@ def _execute(
         # notification.enqueue span (task 23) and stores its traceparent.
         create_top_tier_jobs(session, asset.id)
         # E4 (#285): a restored finding resumes its lifecycle, whose job may be
-        # held although the asset has an owner email by now. After the feed calls,
-        # because this locks the asset until the commit.
+        # held although the asset has an owner email by now. As late as
+        # possible, because this locks the asset row until the commit.
         release_restored_jobs(session, asset.id, withdrawn_before)
 
     status = status_for_result(warnings, has_findings)
@@ -367,6 +382,7 @@ def _execute(
 
 def _fail(session: Session, scan: Scan, asset: Asset, reason: FailureReason) -> None:
     """Record a failed scan; no dependency row is touched."""
+    lock_ranks(session)
     now = _now()
     scan.scan_status = ScanStatus.SCAN_FAILED.value
     scan.failure_reason = reason.value

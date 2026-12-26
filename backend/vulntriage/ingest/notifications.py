@@ -72,7 +72,10 @@ def create_top_tier_jobs(session: Session, asset_id: int) -> int:
 
     Returns how many jobs were created this call. Idempotent per lifecycle: a
     finding already holding a ``top tier`` job for its current lifecycle creates
-    none. Called on the scan/refresh path after ranking.
+    none. Called on the scan/refresh path after ranking, with the rank lock held
+    (``vulntriage.db.locks``): on Postgres no other scan or refresh can then add the
+    same job after the check below, so the rollback for an existing job, which would
+    also lose the caller's work and its lock, is not reached.
 
     Runs inside a ``notification.enqueue`` span: each job created this call
     stores that span's W3C ``traceparent`` (task 23), so the backend's later
