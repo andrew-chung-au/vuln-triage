@@ -205,8 +205,9 @@ def _lock_and_reload(session: Session, finding: Finding) -> None:
     The lock is an ``UPDATE`` that changes nothing, because SQLite ignores ``FOR
     UPDATE``. It waits for an acceptance that is not committed yet, and the read
     after it sees that acceptance. The re-scan's own status change would take the
-    same lock a moment later and hold it through the KEV and EPSS calls, so call
-    this only when the status changes: other findings stay unlocked in those calls.
+    same lock a moment later, so call this only when the status changes: then the
+    acceptance of any other finding does not wait for it. No feed is called while the
+    lock is held (``vulntriage.db.locks``).
     """
     session.execute(
         update(Finding)

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -43,6 +44,7 @@ from vulntriage.db.models import (
     VulnerabilityAlias,
 )
 from vulntriage.ingest.lifecycle import MatchState, apply_rescan, create_finding
+from vulntriage.ingest.models import Entry
 from vulntriage.ingest.osv import OsvClientProtocol, Query
 from vulntriage.ingest.osv_ranges import collect_intervals, fixed_version_from_intervals
 from vulntriage.ingest.versions import compare
@@ -96,7 +98,7 @@ def _is_withdrawn(advisory: dict[str, Any]) -> bool:
     return advisory.get("withdrawn") not in (None, "")
 
 
-def _distinct_queries(deps: list[Dependency]) -> list[Query]:
+def _distinct_queries(deps: Sequence[Dependency | Entry]) -> list[Query]:
     seen: set[tuple[str, str, str]] = set()
     queries: list[Query] = []
     for dep in deps:
@@ -111,23 +113,24 @@ def _distinct_queries(deps: list[Dependency]) -> list[Query]:
 
 
 def match_asset(session: Session, asset_id: int, client: OsvClientProtocol) -> bool:
-    """Match ``asset_id`` against OSV and drive every finding's lifecycle (task 8).
+    """Match the asset's stored dependencies against OSV; see :func:`match_advisories`.
 
-    Returns whether any finding is currently ``open`` or ``risk accepted`` (so the
-    scan status is ``scanned, findings``). Called inside the scan's open
-    transaction, after the ``Dependency`` rows are written and before commit.
-    Raises :class:`vulntriage.ingest.osv.FeedUnavailable` straight through so the
-    scan maps it to ``feed unavailable`` (E3).
-
-    On a re-scan the installed versions may have changed, so this reconciles the
-    asset's existing findings with the new OSV answer: a finding whose version
-    left every live range, or whose advisories OSV no longer returns, is set
-    ``fixed``; a withdrawn advisory sets ``withdrawn``; reinstatement restores or
-    fixes; a returned vulnerable version reopens a ``fixed`` finding (E4/E7/E8).
+    Both steps in one call. A scan calls them separately, to take the rank lock in
+    between (``vulntriage.db.locks``).
     """
     deps = list(session.scalars(select(Dependency).where(Dependency.asset_id == asset_id)))
-    queries = _distinct_queries(deps)
+    return match_advisories(session, asset_id, fetch_advisories(deps, client))
 
+
+def fetch_advisories(
+    deps: Sequence[Dependency | Entry], client: OsvClientProtocol
+) -> dict[str, dict[str, Any]]:
+    """Every advisory OSV has for ``deps``, by advisory id. Uses no database.
+
+    Raises :class:`vulntriage.ingest.osv.FeedUnavailable` straight through so the
+    scan maps it to ``feed unavailable`` (E3).
+    """
+    queries = _distinct_queries(deps)
     results = client.query_batch(queries) if queries else []
 
     # Fetch each distinct advisory once (withdrawn ones included, so withdrawal
@@ -137,7 +140,46 @@ def match_asset(session: Session, asset_id: int, client: OsvClientProtocol) -> b
         for ref in refs:
             if ref.osv_id not in advisories:
                 advisories[ref.osv_id] = client.get_vuln(ref.osv_id)
+    return advisories
 
+
+def affected_cve_ids(
+    deps: Sequence[Dependency | Entry], advisories: dict[str, dict[str, Any]]
+) -> set[str]:
+    """The CVEs for which :func:`match_advisories` creates or keeps a vulnerable finding.
+
+    So a scan can look up their signals before it saves the findings.
+    """
+    cve_ids: set[str] = set()
+    for group in _group_by_alias(advisories).values():
+        cve_id = _cve_of(group.ids)
+        if cve_id is not None and any(
+            fixed_version_from_intervals(
+                _group_intervals_live(group, dep.ecosystem, dep.name), dep.ecosystem, dep.version
+            )[0]
+            for dep in deps
+            if dep.version is not None
+        ):
+            cve_ids.add(cve_id)
+    return cve_ids
+
+
+def match_advisories(
+    session: Session, asset_id: int, advisories: dict[str, dict[str, Any]]
+) -> bool:
+    """Match the asset against ``advisories`` and drive every finding's lifecycle (task 8).
+
+    Returns whether any finding is currently ``open`` or ``risk accepted`` (so the
+    scan status is ``scanned, findings``). Called inside the scan's open
+    transaction, after the ``Dependency`` rows are written and before commit.
+
+    On a re-scan the installed versions may have changed, so this reconciles the
+    asset's existing findings with the new OSV answer: a finding whose version
+    left every live range, or whose advisories OSV no longer returns, is set
+    ``fixed``; a withdrawn advisory sets ``withdrawn``; reinstatement restores or
+    fixes; a returned vulnerable version reopens a ``fixed`` finding (E4/E7/E8).
+    """
+    deps = list(session.scalars(select(Dependency).where(Dependency.asset_id == asset_id)))
     groups = _group_by_alias(advisories)
 
     # Installed (ecosystem, package) -> dependency rows (A6 merges several files).

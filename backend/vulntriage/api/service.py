@@ -75,7 +75,6 @@ def signals_refresh(request: Request, _: None = Depends(require_n8n)) -> Respons
     epss = getattr(request.app.state, "epss_client", None)
     with factory() as session:
         refresh_all(session, kev, epss)
-        session.commit()
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
 

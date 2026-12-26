@@ -24,6 +24,7 @@ from vulntriage.db.enums import (
     ScanTrigger,
     UserRole,
 )
+from vulntriage.db.locks import lock_ranks
 from vulntriage.db.models import Asset, AuditEntry, User
 from vulntriage.ingest.github import split_repository_url
 from vulntriage.ingest.notifications import release_held_jobs
@@ -266,7 +267,8 @@ async def update_asset(
 
         changed = _apply_update(session, asset, provided, user)
         if changed:
-            rank_asset(session, asset.id)  # criticality/exposure feed the tiers
+            if _changes_ranks(provided):
+                rank_asset(session, asset.id)
             _release_held_jobs(session, asset)
         session.flush()
         wire = asset_to_wire(asset, session)
@@ -296,8 +298,20 @@ async def rescan_asset(
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
 
+def _changes_ranks(provided: dict[str, Any]) -> bool:
+    """Whether the body has a field that feeds the tiers: criticality or exposure."""
+    return not provided.keys().isdisjoint(("criticality", "internet_facing"))
+
+
 def _apply_update(session: Session, asset: Asset, provided: dict[str, Any], user: User) -> bool:
-    """Apply only the provided fields; audit each real change. Returns whether anything changed."""
+    """Apply only the provided fields; audit each real change. Returns whether anything changed.
+
+    A change that ranks the findings first waits for a re-scan or refresh that is
+    saving, then reads the asset again (``vulntriage.db.locks``). An owner change
+    neither waits nor ranks: a re-scan may need its email before it commits (#285).
+    """
+    if _changes_ranks(provided):
+        lock_ranks(session)
     field_names = {
         "owner_name": "ownerName",
         "owner_email": "ownerEmail",

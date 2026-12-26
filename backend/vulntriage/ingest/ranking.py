@@ -132,7 +132,8 @@ def rank_asset(session: Session, asset_id: int) -> None:
     Reads the finding's vulnerability CVE, the per-CVE ``Signal`` and the asset's
     exposure, then writes ``tier``, ``rank_inputs`` and ``rank_reason``. Called
     inside the scan transaction after KEV/EPSS enrichment, and re-run whenever the
-    inputs change (a re-scan, or a criticality/exposure change).
+    inputs change (a re-scan, or a criticality/exposure change). The caller holds the
+    rank lock (``vulntriage.db.locks``), so no input changes before it commits.
     """
     from vulntriage.db.models import Asset
 

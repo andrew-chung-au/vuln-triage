@@ -90,7 +90,6 @@ class Scheduler:
         """
         with self._factory() as session:
             refresh_all(session, self._kev, self._epss)
-            session.commit()
 
         scan_ids: list[int] = []
         with self._factory() as session:
