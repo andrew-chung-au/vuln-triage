@@ -35,6 +35,7 @@ from test_lifecycle import ProgrammableOsv, _advisory
 from test_reinstated_findings import Repo, held_then_withdrawn
 from test_reinstated_findings_race import CallsFirst
 from test_risk_acceptance_race import ACCEPTED, CREATED, trail
+from test_scan_finished_log import FailingOsv
 from vulntriage.api.security import COOKIE_NAME
 from vulntriage.db.models import Asset, AuditEntry, Finding, NotificationJob, Scan, Signal
 from vulntriage.db.queries import current_lifecycle_ids
@@ -444,6 +445,52 @@ if ON_POSTGRES:
         check_acceptance(world, finding_id, *(accepted or [None]))
         assert world.repo.finding().status == "fixed"
         assert world.repo.finding("kept").tier == "P1"
+        world.check(jobs=2)
+
+    def test_a_rescan_that_fails_and_a_refresh_that_writes_the_findings_in_the_other_order(world) -> None:  # type: ignore[no-untyped-def]
+        """The refresh has written one finding and stops before the other.
+
+        It writes them in the order it read them. A failed scan marks both stale in one
+        ``UPDATE``, in table order. An acceptance saved after the refresh's read moves
+        the finding that the refresh writes first behind the other one.
+        """
+        world.repo.kev_listed = False
+        world.scan()
+        world.repo.kev_listed = True
+
+        def in_table_order() -> list[int]:
+            with world.factory() as session:
+                return list(session.scalars(text("SELECT id FROM findings ORDER BY ctid")))
+
+        with world.factory() as session:
+            session.execute(text("ANALYZE findings"))
+            session.commit()
+            plan = session.scalars(text("EXPLAIN UPDATE findings SET stale = true")).all()
+        assert any("Seq Scan" in line for line in plan)  # so both sides read in table order
+        moved, other = in_table_order()
+        accepted: list[int] = []
+
+        def stop(sql: str, parameters: Any) -> bool:
+            if not accepted and before_writing(moved)(sql, parameters):
+                accepted.append(0)  # the acceptance writes this finding too
+                Side(lambda: accepted.append(world.accept(moved))).finish()
+                assert in_table_order() == [other, moved]
+            return before_writing(other)(sql, parameters)
+
+        refreshed, scanned = overlap(
+            world.factory, stop, world.refresh, lambda: world.scan(osv=FailingOsv())
+        )
+
+        assert (refreshed, scanned) == (202, ("scan failed", "feed unavailable"))
+        assert accepted == [0, 200]
+        assert trail(world.factory, moved) == [CREATED, ("open", ACCEPTED)]
+        assert trail(world.factory, other) == [CREATED]
+        for package in ("pkg", "kept"):
+            finding = world.repo.finding(package)
+            assert (finding.tier, finding.stale) == ("P1", True)
+            assert finding.stale_since is not None
+            assert finding.signals_changed is (finding.id == moved)
+        assert world.asset_changes() == []
         world.check(jobs=2)
 
     @pytest.mark.parametrize("refresh_first", [False, True], ids=["rescan-first", "refresh-first"])
