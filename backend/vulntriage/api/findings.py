@@ -13,6 +13,7 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
 from vulntriage.api.security import may_accept_risk, require_session
@@ -73,17 +74,15 @@ async def accept_risk(
 
         reason = _validated_reason(raw)
 
-        if finding.status != FindingStatus.OPEN.value:
+        if not _accept_if_open(session, finding.id):
             raise _error("conflict", status.HTTP_409_CONFLICT)
 
-        previous = finding.status
-        finding.status = FindingStatus.RISK_ACCEPTED.value
         session.add(
             AuditEntry(
                 finding_id=finding.id,
                 asset_id=None,
                 field="status",
-                previous_value=previous,
+                previous_value=FindingStatus.OPEN.value,
                 new_value=FindingStatus.RISK_ACCEPTED.value,
                 actor=str(user.id),
                 source="dashboard",
@@ -91,9 +90,31 @@ async def accept_risk(
             )
         )
         session.flush()
+        # Read everything again: a re-scan or a refresh may have committed after
+        # the first read, and the response must show the stored values.
+        session.expire_all()
         wire = finding_to_wire(session, finding)
         session.commit()
         return wire
+
+
+def _accept_if_open(session: Session, finding_id: int) -> bool:
+    """Set the finding to ``risk accepted`` if it is ``open``; return whether it was.
+
+    One ``UPDATE`` checks and writes, so a status committed after the finding was
+    read is seen (#291). On Postgres it waits for a re-scan that has changed the
+    finding and not committed, then checks the committed status. It locks only this
+    finding, and must stay the transaction's first lock, so it adds no lock order of
+    its own. While re-scans, refreshes and asset changes can deadlock with each other
+    (#292), Postgres can cancel an acceptance that is waiting among them.
+    """
+    result = session.execute(
+        update(Finding)
+        .where(Finding.id == finding_id, Finding.status == FindingStatus.OPEN.value)
+        .values(status=FindingStatus.RISK_ACCEPTED.value)
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount == 1
 
 
 def _lookup(session: Session, finding_id: str) -> Finding | None:

@@ -24,7 +24,7 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.orm import Session
 
 from vulntriage.db.enums import Criticality, FindingStatus, KevValue, Tier, kev_value
@@ -154,12 +154,16 @@ def rank_asset(session: Session, asset_id: int) -> None:
         finding.rank_reason = reason
         # E8: a risk-accepted finding whose signals escalate (the tier rises or
         # KEV becomes listed) keeps its status but is flagged "signals changed".
-        if (
-            previously_ranked
-            and finding.status == FindingStatus.RISK_ACCEPTED.value
-            and _escalated(previous_tier, tier.value, previous_kev, inputs.kev)
+        # The UPDATE that saves the new rank checks the status, because the risk
+        # may have been accepted after the finding was read (#291). This takes no
+        # lock before that UPDATE.
+        if previously_ranked and _escalated(
+            previous_tier, tier.value, previous_kev, inputs.kev
         ):
-            finding.signals_changed = True
+            finding.signals_changed = case(
+                (Finding.status == FindingStatus.RISK_ACCEPTED.value, True),
+                else_=Finding.signals_changed,
+            )
 
 
 @dataclass(frozen=True)
