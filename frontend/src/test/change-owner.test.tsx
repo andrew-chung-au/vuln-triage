@@ -335,8 +335,10 @@ describe("after a save", () => {
   });
 
   it("shows the new owner on Findings and on finding detail without a reload", async () => {
+    const tile = () => screen.getByText("Awaiting owner", { selector: "dt" }).parentElement!.querySelector("dd")!;
     const app = renderApp("/findings");
     await screen.findAllByText("ownerless");
+    await waitFor(() => expect(tile()).not.toHaveTextContent(/^0$/));
     await act(async () => { await app.router.navigate({ to: "/assets/$assetId/owner", params: { assetId: "a4" } }); });
     await screen.findByLabelText("Owner email");
     type(emailField(), "wiki@example.com");
@@ -344,7 +346,11 @@ describe("after a save", () => {
     await waitFor(() => expect(app.router.state.location.pathname).toBe("/assets"));
     await act(async () => { await app.router.navigate({ to: "/findings" }); });
     await waitFor(() => expect(screen.queryAllByText("ownerless")).toHaveLength(0));
-    expect(await mockServices.listFindings()).toBeTruthy();
+    expect(tile()).toHaveTextContent(/^0$/);
+    const onWiki = (await mockServices.listFindings()).find((f) => f.assetId === "a4")!;
+    await act(async () => { await app.router.navigate({ to: "/findings/$findingId", params: { findingId: onWiki.id } }); });
+    expect(await screen.findByText("wiki@example.com")).toBeInTheDocument();
+    expect(screen.queryByText("ownerless")).toBeNull();
   });
 });
 

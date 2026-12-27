@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { useCardLayout } from "@/hooks/use-card-layout";
 import { cn } from "@/lib/utils";
@@ -20,9 +21,17 @@ interface AssetListProps {
   findingCount: (assetId: string) => string;
   notices: Record<string, RescanNotice>;
   onReScan: (assetId: string) => void;
+  /** True for a security lead. The API refuses everyone else with 403; hiding the control is only a convenience. */
+  canChangeOwner: boolean;
 }
 
-type ItemProps = { asset: Asset; count: string; notice: RescanNotice | undefined; onReScan: (assetId: string) => void };
+type ItemProps = {
+  asset: Asset;
+  count: string;
+  notice: RescanNotice | undefined;
+  onReScan: (assetId: string) => void;
+  canChangeOwner: boolean;
+};
 
 function Owner({ asset }: { asset: Asset }) {
   if (isOwnerless(asset)) return <Flag tone="notice">ownerless</Flag>;
@@ -53,9 +62,14 @@ function Scan({ asset }: { asset: Asset }) {
   );
 }
 
-function ReScan({ asset, notice, onReScan }: Omit<ItemProps, "count">) {
+function ReScan({ asset, notice, onReScan, canChangeOwner }: Omit<ItemProps, "count">) {
   return (
     <>
+      {canChangeOwner && (
+        <Button asChild variant="outline" size="sm" className="mr-2">
+          <Link to="/assets/$assetId/owner" params={{ assetId: asset.id }} aria-label={`Change owner of ${asset.name}`}>Change owner</Link>
+        </Button>
+      )}
       <Button variant="outline" size="sm" onClick={() => onReScan(asset.id)} aria-label={`Re-scan ${asset.name}`}>Re-scan</Button>
       {notice && (
         <p role={notice.ok ? "status" : "alert"} className={cn("type-small mt-1.5", notice.ok ? "text-muted-foreground" : "text-danger")}>
@@ -111,9 +125,9 @@ function Card({ asset, count, ...rescan }: ItemProps) {
 const COLUMNS = ["Asset", "Scan status", "Criticality", "Internet-facing", "Owner", "Findings", "Actions"];
 
 /** The assets as a table, or as cards on a narrow screen. */
-export function AssetList({ assets, findingCount, notices, onReScan }: AssetListProps) {
+export function AssetList({ assets, findingCount, notices, onReScan, canChangeOwner }: AssetListProps) {
   const cards = useCardLayout();
-  const items = assets.map((asset) => ({ key: asset.id, asset, count: findingCount(asset.id), notice: notices[asset.id], onReScan }));
+  const items = assets.map((asset) => ({ key: asset.id, asset, count: findingCount(asset.id), notice: notices[asset.id], onReScan, canChangeOwner }));
 
   if (cards) {
     return (

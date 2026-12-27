@@ -16,6 +16,7 @@ import { Route as AuthedAssetsIndexRouteImport } from './routes/_authed.assets.i
 import { Route as AuthedAssetsNewRouteImport } from './routes/_authed.assets.new'
 import { Route as AuthedFindingsIndexRouteImport } from './routes/_authed.findings.index'
 import { Route as AuthedFindingsFindingIdRouteImport } from './routes/_authed.findings.$findingId'
+import { Route as AuthedAssetsAssetIdOwnerRouteImport } from './routes/_authed.assets.$assetId.owner'
 import { Route as AuthedFindingsFindingIdAcceptRouteImport } from './routes/_authed.findings.$findingId_.accept'
 
 const IndexRoute = IndexRouteImport.update({
@@ -52,6 +53,12 @@ const AuthedFindingsFindingIdRoute = AuthedFindingsFindingIdRouteImport.update({
   path: '/findings/$findingId',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedAssetsAssetIdOwnerRoute =
+  AuthedAssetsAssetIdOwnerRouteImport.update({
+    id: '/assets/$assetId/owner',
+    path: '/assets/$assetId/owner',
+    getParentRoute: () => AuthedRoute,
+  } as any)
 const AuthedFindingsFindingIdAcceptRoute =
   AuthedFindingsFindingIdAcceptRouteImport.update({
     id: '/findings/$findingId_/accept',
@@ -66,6 +73,7 @@ export interface FileRoutesByFullPath {
   '/findings/$findingId': typeof AuthedFindingsFindingIdRoute
   '/assets/': typeof AuthedAssetsIndexRoute
   '/findings/': typeof AuthedFindingsIndexRoute
+  '/assets/$assetId/owner': typeof AuthedAssetsAssetIdOwnerRoute
   '/findings/$findingId/accept': typeof AuthedFindingsFindingIdAcceptRoute
 }
 export interface FileRoutesByTo {
@@ -75,6 +83,7 @@ export interface FileRoutesByTo {
   '/findings/$findingId': typeof AuthedFindingsFindingIdRoute
   '/assets': typeof AuthedAssetsIndexRoute
   '/findings': typeof AuthedFindingsIndexRoute
+  '/assets/$assetId/owner': typeof AuthedAssetsAssetIdOwnerRoute
   '/findings/$findingId/accept': typeof AuthedFindingsFindingIdAcceptRoute
 }
 export interface FileRoutesById {
@@ -86,6 +95,7 @@ export interface FileRoutesById {
   '/_authed/findings/$findingId': typeof AuthedFindingsFindingIdRoute
   '/_authed/assets/': typeof AuthedAssetsIndexRoute
   '/_authed/findings/': typeof AuthedFindingsIndexRoute
+  '/_authed/assets/$assetId/owner': typeof AuthedAssetsAssetIdOwnerRoute
   '/_authed/findings/$findingId_/accept': typeof AuthedFindingsFindingIdAcceptRoute
 }
 export interface FileRouteTypes {
@@ -97,6 +107,7 @@ export interface FileRouteTypes {
     | '/findings/$findingId'
     | '/assets/'
     | '/findings/'
+    | '/assets/$assetId/owner'
     | '/findings/$findingId/accept'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -106,6 +117,7 @@ export interface FileRouteTypes {
     | '/findings/$findingId'
     | '/assets'
     | '/findings'
+    | '/assets/$assetId/owner'
     | '/findings/$findingId/accept'
   id:
     | '__root__'
@@ -116,6 +128,7 @@ export interface FileRouteTypes {
     | '/_authed/findings/$findingId'
     | '/_authed/assets/'
     | '/_authed/findings/'
+    | '/_authed/assets/$assetId/owner'
     | '/_authed/findings/$findingId_/accept'
   fileRoutesById: FileRoutesById
 }
@@ -176,6 +189,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedFindingsFindingIdRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/assets/$assetId/owner': {
+      id: '/_authed/assets/$assetId/owner'
+      path: '/assets/$assetId/owner'
+      fullPath: '/assets/$assetId/owner'
+      preLoaderRoute: typeof AuthedAssetsAssetIdOwnerRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/_authed/findings/$findingId_/accept': {
       id: '/_authed/findings/$findingId_/accept'
       path: '/findings/$findingId/accept'
@@ -191,6 +211,7 @@ interface AuthedRouteChildren {
   AuthedFindingsFindingIdRoute: typeof AuthedFindingsFindingIdRoute
   AuthedAssetsIndexRoute: typeof AuthedAssetsIndexRoute
   AuthedFindingsIndexRoute: typeof AuthedFindingsIndexRoute
+  AuthedAssetsAssetIdOwnerRoute: typeof AuthedAssetsAssetIdOwnerRoute
   AuthedFindingsFindingIdAcceptRoute: typeof AuthedFindingsFindingIdAcceptRoute
 }
 
@@ -199,6 +220,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedFindingsFindingIdRoute: AuthedFindingsFindingIdRoute,
   AuthedAssetsIndexRoute: AuthedAssetsIndexRoute,
   AuthedFindingsIndexRoute: AuthedFindingsIndexRoute,
+  AuthedAssetsAssetIdOwnerRoute: AuthedAssetsAssetIdOwnerRoute,
   AuthedFindingsFindingIdAcceptRoute: AuthedFindingsFindingIdAcceptRoute,
 }
 
