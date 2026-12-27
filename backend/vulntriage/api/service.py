@@ -185,6 +185,9 @@ def responder_list_jobs(
             select(NotificationJob).where(NotificationJob.lifecycle_id.in_(lifecycle_ids))
         )
         rows = [_responder_job_to_wire(j, finding_id) for j in jobs]
+        # Only the states in ResponderJobState are ever returned; a held state,
+        # or any state added later, is not exposed unless it is added here.
+        rows = [r for r in rows if r["state"] in _RESPONDER_STATES]
         if states:
             rows = [r for r in rows if r["state"] in states]
         # createdAt desc, then id desc (string compare), a stable tie-break.
