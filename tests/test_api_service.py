@@ -9,6 +9,8 @@ behaviour is future development; here those endpoints are contract-only stubs.
 
 from __future__ import annotations
 
+import datetime as dt
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -221,6 +223,122 @@ def test_responder_list_jobs_allowlist_and_filter(factory, tokens) -> None:  # t
     # A session cookie or n8n token is refused.
     assert client.get(f"/responder/notification-jobs?findingId={fid}",
                       headers=_bearer(N8N)).status_code == 403
+
+
+HELD_STATES = ("held: ownerless", "held: owner email missing", "held: configuration error")
+RESPONDER_STATES = ("pending", "claimed", "sent", "failed")
+JOB_FIELDS = {"id", "kind", "state", "createdAt", "findingId",
+              "traceparent", "attempts", "lastErrorCode"}
+
+
+def _responder_jobs(client: TestClient, fid: str, query: str = "") -> list[dict]:  # type: ignore[type-arg]
+    response = client.get(f"/responder/notification-jobs?findingId={fid}{query}",
+                          headers=_bearer(RESP))
+    assert response.status_code == 200
+    return response.json()  # type: ignore[no-any-return]
+
+
+def _set_only_job_state(factory: sessionmaker[Session], state: str) -> None:
+    with factory() as session:
+        job = session.scalars(select(NotificationJob)).one()
+        job.state = state
+        job.last_error_code = state if state.startswith("held") else None
+        session.commit()
+
+
+def _add_job(factory: sessionmaker[Session], fid: str, state: str, key: str,
+             lifecycle_number: int | None = None, created_offset_s: int = 0) -> int:
+    """Add a job to the finding's current lifecycle, or to an added earlier one."""
+    with factory() as session:
+        template = session.scalars(select(NotificationJob)).first()
+        finding = session.get(Finding, int(fid))
+        lifecycle_id = finding.current_lifecycle_id
+        if lifecycle_number is not None:
+            current = session.get(Lifecycle, lifecycle_id)
+            earlier = Lifecycle(finding_id=finding.id, number=lifecycle_number,
+                                started_at=current.started_at, due_at=current.due_at,
+                                highest_tier=current.highest_tier,
+                                ended_at=current.started_at)
+            session.add(earlier)
+            session.flush()
+            lifecycle_id = earlier.id
+        job = NotificationJob(
+            lifecycle_id=lifecycle_id, kind=template.kind, recipient=template.recipient,
+            idempotency_key=key, state=state, traceparent=template.traceparent,
+            tier=template.tier,
+            created_at=template.created_at + dt.timedelta(seconds=created_offset_s),
+        )
+        session.add(job)
+        session.commit()
+        return job.id
+
+
+@pytest.mark.parametrize("held", HELD_STATES)
+def test_responder_list_jobs_never_returns_a_held_job(factory, tokens, held) -> None:  # type: ignore[no-untyped-def]
+    # I-RESP-SHAPE (#284): with no state filter, a finding whose only job is held
+    # returns 200 and [].
+    _seed_p1_scan(factory)
+    fid = _finding_id(factory, "urllib3")
+    _set_only_job_state(factory, held)
+    client = _client(factory)
+    assert _responder_jobs(client, fid) == []
+
+
+def test_responder_list_jobs_skips_a_held_job_of_an_earlier_lifecycle(factory, tokens) -> None:  # type: ignore[no-untyped-def]
+    # I-RESP-SHAPE (#284): a held job from an earlier lifecycle and a failed job
+    # from the current one: only the failed job is returned.
+    _seed_p1_scan(factory)
+    fid = _finding_id(factory, "urllib3")
+    _set_only_job_state(factory, "failed")
+    _add_job(factory, fid, "held: ownerless", "held-earlier", lifecycle_number=0,
+             created_offset_s=10)
+    client = _client(factory)
+    jobs = _responder_jobs(client, fid)
+    assert [j["state"] for j in jobs] == ["failed"]
+
+
+def test_responder_list_jobs_keeps_the_four_states_fields_and_order(factory, tokens) -> None:  # type: ignore[no-untyped-def]
+    # I-RESP-SHAPE (#284): pending, claimed, sent and failed jobs are returned with
+    # the same eight fields, newest first; a held job in between is not.
+    _seed_p1_scan(factory)
+    fid = _finding_id(factory, "urllib3")
+    _set_only_job_state(factory, "pending")
+    _add_job(factory, fid, "claimed", "k-claimed", created_offset_s=1)
+    _add_job(factory, fid, "held: owner email missing", "k-held", created_offset_s=2)
+    _add_job(factory, fid, "sent", "k-sent", created_offset_s=3)
+    _add_job(factory, fid, "failed", "k-failed", created_offset_s=4)
+    client = _client(factory)
+    jobs = _responder_jobs(client, fid)
+    assert [j["state"] for j in jobs] == ["failed", "sent", "claimed", "pending"]
+    assert all(set(j) == JOB_FIELDS for j in jobs)
+    assert [j["createdAt"] for j in jobs] == sorted((j["createdAt"] for j in jobs), reverse=True)
+
+
+def test_responder_list_jobs_state_filter_and_held_refusal(factory, tokens) -> None:  # type: ignore[no-untyped-def]
+    # I-RESP-SHAPE (#284): the state filter works for the four states, alone and
+    # repeated; a held state is refused with 422; the request changes no job.
+    _seed_p1_scan(factory)
+    fid = _finding_id(factory, "urllib3")
+    _set_only_job_state(factory, "pending")
+    _add_job(factory, fid, "failed", "k-failed", created_offset_s=1)
+    _add_job(factory, fid, "held: configuration error", "k-held", created_offset_s=2)
+    with factory() as session:
+        before = [(j.id, j.state, j.attempts, j.last_error_code)
+                  for j in session.scalars(select(NotificationJob).order_by(NotificationJob.id))]
+    client = _client(factory)
+    assert [j["state"] for j in _responder_jobs(client, fid, "&state=failed")] == ["failed"]
+    assert [j["state"] for j in _responder_jobs(client, fid, "&state=pending")] == ["pending"]
+    assert [j["state"] for j in _responder_jobs(client, fid, "&state=failed&state=pending")] == [
+        "failed", "pending"]
+    assert _responder_jobs(client, fid, "&state=sent") == []
+    for held in HELD_STATES:
+        response = client.get(f"/responder/notification-jobs?findingId={fid}&state={held}",
+                              headers=_bearer(RESP))
+        assert response.status_code == 422
+    with factory() as session:
+        after = [(j.id, j.state, j.attempts, j.last_error_code)
+                 for j in session.scalars(select(NotificationJob).order_by(NotificationJob.id))]
+    assert after == before
 
 
 def test_no_service_token_configured_refuses_everything(factory) -> None:  # type: ignore[no-untyped-def]
