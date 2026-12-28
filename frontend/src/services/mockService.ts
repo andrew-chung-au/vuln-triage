@@ -100,6 +100,42 @@ function nextAuditId(f: Finding): string {
   return id;
 }
 
+const UPDATE_KEYS = new Set(["ownerName", "ownerEmail", "criticality", "internetFacing"]);
+
+/** The strict body rules of PATCH /assets/{id}: any of four fields, at least one, nothing else. */
+function parseAssetUpdate(input: unknown): Partial<Asset> {
+  const bad = (message: string) => new ServiceError("validation", message);
+  if (typeof input !== "object" || input === null || Array.isArray(input)) throw bad("The request body is not valid.");
+  const body = input as Record<string, unknown>;
+  const keys = Object.keys(body);
+  if (keys.length === 0) throw bad("Send at least one field to change.");
+  if (keys.some((k) => !UPDATE_KEYS.has(k))) throw bad("The request body has a field that cannot be changed.");
+  const change: Partial<Asset> = {};
+  if ("ownerName" in body) {
+    const value = body["ownerName"];
+    if (value !== null && typeof value !== "string") throw bad("Owner name must be text or null.");
+    change.ownerName = value === null ? null : value.trim() || null;
+  }
+  if ("ownerEmail" in body) {
+    const value = body["ownerEmail"];
+    if (value !== null && typeof value !== "string") throw bad("Owner email must be an email address.");
+    const err = validateOwnerEmail(value);
+    if (err) throw bad(err);
+    change.ownerEmail = value === null ? null : value.trim() || null;
+  }
+  if ("criticality" in body) {
+    const value = body["criticality"];
+    if (typeof value !== "string" || !Object.hasOwn(CRIT_ORDER, value)) throw bad("Criticality is not valid.");
+    change.criticality = value as Criticality;
+  }
+  if ("internetFacing" in body) {
+    const value = body["internetFacing"];
+    if (typeof value !== "boolean") throw bad("Internet-facing must be true or false.");
+    change.internetFacing = value;
+  }
+  return change;
+}
+
 const delay = () => new Promise((r) => setTimeout(r, 0));
 
 export const mockServices: Services = {
@@ -212,6 +248,18 @@ export const mockServices: Services = {
       scanWarnings: [],
     };
     assets.push(asset);
+    return clone(asset);
+  },
+
+  async updateAsset(id, input) {
+    await delay();
+    const user = requireSession();
+    // Contract order: 401, 404, 403 (not a security lead), 422.
+    const asset = assets.find((a) => a.id === id);
+    if (!asset) throw new ServiceError("not_found", "Asset not found.");
+    if (user.role !== "security lead") throw new ServiceError("forbidden", "Only a security lead can change an asset.");
+    const change = parseAssetUpdate(input);
+    Object.assign(asset, change);
     return clone(asset);
   },
 

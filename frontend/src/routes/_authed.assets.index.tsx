@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { AssetList, type RescanNotice } from "@/components/vt/AssetList";
 import { Icon } from "@/components/vt/Icons";
 import { Banner, EmptyState, ErrorPanel, LiveStatus, Skeleton, errorMessage } from "@/components/vt/States";
+import { useUser } from "@/lib/auth";
 import { isOwnerless, services } from "@/services";
 
 export const Route = createFileRoute("/_authed/assets/")({
@@ -30,6 +31,7 @@ function RegisterLink() {
 
 function Assets() {
   const qc = useQueryClient();
+  const user = useUser();
   const assets = useQuery({ queryKey: ["assets"], queryFn: () => services.listAssets() });
   const findings = useQuery({ queryKey: ["findings"], queryFn: () => services.listFindings() });
   const [notices, setNotices] = useState<Record<string, RescanNotice>>({});
@@ -79,7 +81,7 @@ function Assets() {
       {ownerless.length > 0 && (
         <Banner className="shadow-hard">
           {ownerless.length === 1 ? "1 asset has no owner" : `${ownerless.length} assets have no owner`}
-          {`: ${ownerless.map((a) => a.name).join(", ")}. Owner notifications are held until an owner is set.`}
+          {`: ${ownerless.map((a) => a.name).join(", ")}. Owner notifications are held until an owner email is set.`}
         </Banner>
       )}
 
@@ -88,7 +90,7 @@ function Assets() {
           <RegisterLink />
         </EmptyState>
       ) : list ? (
-        <AssetList assets={list} findingCount={findingCount} notices={notices} onReScan={(id) => void reScan(id)} />
+        <AssetList assets={list} findingCount={findingCount} notices={notices} onReScan={(id) => void reScan(id)} canChangeOwner={user?.role === "security lead"} />
       ) : (
         !assets.isError && <Skeleton />
       )}

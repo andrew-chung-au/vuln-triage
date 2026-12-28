@@ -159,6 +159,17 @@ export interface NewAssetInput {
   repositoryUrl: string;
 }
 
+/**
+ * Body of PATCH /assets/{id} (`AssetUpdateInput` in docs/openapi.yaml): any of these, at least one,
+ * and nothing else. An explicit `null` clears an owner field; a field left out is not changed.
+ */
+export interface AssetUpdateInput {
+  ownerName?: string | null;
+  ownerEmail?: string | null;
+  criticality?: Criticality;
+  internetFacing?: boolean;
+}
+
 /** Every backend call the app makes goes through this interface. */
 export interface Services {
   login(username: string, password: string): Promise<User>;
@@ -170,6 +181,8 @@ export interface Services {
   listAssets(): Promise<Asset[]>;
   getAsset(id: string): Promise<Asset>;
   registerAsset(input: NewAssetInput): Promise<Asset>;
+  /** PATCH /assets/{id}: a security lead only (an asset owner gets forbidden). Returns the updated asset. */
+  updateAsset(id: string, input: AssetUpdateInput): Promise<Asset>;
   /** POST /assets/{id}/rescan: 202, no body. The asset's scanStatus does not change here. */
   reScan(assetId: string): Promise<void>;
 }

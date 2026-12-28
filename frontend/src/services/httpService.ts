@@ -173,6 +173,10 @@ export const httpServices: Services = {
     return requestJson<Asset>("/assets", { method: "POST", body: input });
   },
 
+  updateAsset(id, input) {
+    return requestJson<Asset>(`/assets/${encodeURIComponent(id)}`, { method: "PATCH", body: input });
+  },
+
   async reScan(assetId) {
     // 202, no body.
     await request(`/assets/${encodeURIComponent(assetId)}/rescan`, { method: "POST" });
