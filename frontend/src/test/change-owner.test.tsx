@@ -243,6 +243,25 @@ describe("the owner form", () => {
     expect(emailField().value).toBe("not-an-email");
   });
 
+  it("links the invalid-email message to the email field, and only that message", async () => {
+    vi.spyOn(mockServices, "updateAsset").mockRejectedValue(new ServiceError("forbidden", "Only a security lead can do this."));
+    await openForm("a1");
+    expect(emailField()).not.toHaveAttribute("aria-describedby");
+    type(emailField(), "not-an-email");
+    save();
+    const alert = await screen.findByRole("alert");
+    expect(emailField()).toHaveAttribute("aria-invalid", "true");
+    expect(emailField()).toHaveAccessibleDescription("Owner email must be an email address.");
+    expect(alert.id).toBe(emailField().getAttribute("aria-describedby"));
+    // A server error is not about the email field, so it is not linked to it.
+    type(emailField(), "fine@example.com");
+    expect(emailField()).not.toHaveAttribute("aria-describedby");
+    save();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Only a security lead can do this.");
+    expect(emailField()).not.toHaveAttribute("aria-describedby");
+    expect(emailField()).not.toHaveAttribute("aria-invalid", "true");
+  });
+
   it("Cancel returns to Assets and changes nothing", async () => {
     const update = vi.spyOn(mockServices, "updateAsset");
     const { router } = await openForm("a1");
