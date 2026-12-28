@@ -54,6 +54,8 @@ function ChangeOwner() {
   );
 }
 
+const EMAIL_ERROR_ID = "owner-email-error";
+
 /** Spaces at either end are removed; a blank value becomes null. */
 const normalize = (value: string): string | null => value.trim() || null;
 
@@ -62,7 +64,8 @@ function OwnerForm({ asset }: { asset: Asset }) {
   const qc = useQueryClient();
   const [ownerName, setOwnerName] = useState(asset.ownerName ?? "");
   const [ownerEmail, setOwnerEmail] = useState(asset.ownerEmail ?? "");
-  const [error, setError] = useState<string | null>(null);
+  // `email` is true when the message is about the email field, so the field can point to it.
+  const [error, setError] = useState<{ text: string; email: boolean } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // A second press before React re-renders must not send a second request.
@@ -82,7 +85,7 @@ function OwnerForm({ asset }: { asset: Asset }) {
     e.preventDefault();
     if (sending.current) return;
     const invalid = validateOwnerEmail(ownerEmail);
-    if (invalid) return setError(invalid);
+    if (invalid) return setError({ text: invalid, email: true });
     // Only the owner fields that changed are sent.
     const change: AssetUpdateInput = {};
     const name = normalize(ownerName);
@@ -97,7 +100,7 @@ function OwnerForm({ asset }: { asset: Asset }) {
       await qc.invalidateQueries();
       navigate({ to: "/assets" });
     } catch (err) {
-      setError(errorMessage(err));
+      setError({ text: errorMessage(err), email: false });
       sending.current = false;
       setBusy(false);
     }
@@ -109,13 +112,13 @@ function OwnerForm({ asset }: { asset: Asset }) {
         The change applies to the whole asset and every finding on it. An asset owner can accept risk only while their sign-in email matches the owner email.
       </p>
       <div className="space-y-1.5"><Label mono htmlFor="owner-name">Owner name</Label><Input id="owner-name" value={ownerName} onChange={edit(setOwnerName)} /></div>
-      <div className="space-y-1.5"><Label mono htmlFor="owner-email">Owner email</Label><Input id="owner-email" type="text" placeholder="team@example.com" value={ownerEmail} aria-invalid={error !== null && validateOwnerEmail(ownerEmail) !== null} onChange={edit(setOwnerEmail)} /></div>
+      <div className="space-y-1.5"><Label mono htmlFor="owner-email">Owner email</Label><Input id="owner-email" type="text" placeholder="team@example.com" value={ownerEmail} aria-invalid={error?.email === true} aria-describedby={error?.email ? EMAIL_ERROR_ID : undefined} onChange={edit(setOwnerEmail)} /></div>
       {clearsBoth && (
         <Banner textClassName="type-small font-medium">
           {isOwnerless(asset) ? "This asset has no owner." : "Saving makes this asset ownerless."} Owner notifications are held until an owner email is set.
         </Banner>
       )}
-      {error && <p role="alert" className="type-small text-danger">{error}</p>}
+      {error && <p role="alert" id={error.email ? EMAIL_ERROR_ID : undefined} className="type-small text-danger">{error.text}</p>}
       {notice && <p role="status" className="type-small text-muted-foreground">{notice}</p>}
       <div className="flex flex-col gap-2 sm:flex-row-reverse sm:border-t-2 sm:pt-3">
         <Button type="submit" disabled={busy}>Save owner</Button>

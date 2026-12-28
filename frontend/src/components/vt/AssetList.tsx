@@ -36,7 +36,9 @@ type ItemProps = {
 function Owner({ asset }: { asset: Asset }) {
   if (isOwnerless(asset)) return <Flag tone="notice">ownerless</Flag>;
   return (
-    <span className="type-small">
+    // break-words, not the page's "anywhere": an email breaks only when it cannot fit on one line,
+    // so the table gives the Owner column room for it instead of splitting it mid-word.
+    <span className="type-small break-words">
       <span>{asset.ownerName ?? "—"}</span>
       <span className="block text-muted-foreground">{asset.ownerEmail ?? "—"}</span>
     </span>
@@ -65,12 +67,15 @@ function Scan({ asset }: { asset: Asset }) {
 function ReScan({ asset, notice, onReScan, canChangeOwner }: Omit<ItemProps, "count">) {
   return (
     <>
-      {canChangeOwner && (
-        <Button asChild variant="outline" size="sm" className="mr-2">
-          <Link to="/assets/$assetId/owner" params={{ assetId: asset.id }} aria-label={`Change owner of ${asset.name}`}>Change owner</Link>
-        </Button>
-      )}
-      <Button variant="outline" size="sm" onClick={() => onReScan(asset.id)} aria-label={`Re-scan ${asset.name}`}>Re-scan</Button>
+      {/* Side by side from 1280 px. Narrower tables stack them, so the table never overflows its frame. */}
+      <div className="flex flex-wrap gap-2 xl:flex-nowrap">
+        {canChangeOwner && (
+          <Button asChild variant="outline" size="sm">
+            <Link to="/assets/$assetId/owner" params={{ assetId: asset.id }} aria-label={`Change owner of ${asset.name}`}>Change owner</Link>
+          </Button>
+        )}
+        <Button variant="outline" size="sm" onClick={() => onReScan(asset.id)} aria-label={`Re-scan ${asset.name}`}>Re-scan</Button>
+      </div>
       {notice && (
         <p role={notice.ok ? "status" : "alert"} className={cn("type-small mt-1.5", notice.ok ? "text-muted-foreground" : "text-danger")}>
           {notice.text}
@@ -86,7 +91,8 @@ const shortCell = `${cell} type-mono-sm whitespace-nowrap`;
 function Row({ asset, count, ...rescan }: ItemProps) {
   return (
     <tr className={isOwnerless(asset) ? "bg-row-warning" : undefined}>
-      <td className={cn(cell, "type-mono")}>{asset.name}</td>
+      {/* break-words: a name breaks at its hyphens, not mid-word, when the table is narrow. */}
+      <td className={cn(cell, "type-mono break-words")}>{asset.name}</td>
       <td className={cell} data-testid={`asset-scan-${asset.id}`}><Scan asset={asset} /></td>
       <td className={shortCell}>{asset.criticality}</td>
       <td className={cell}><InternetFacing asset={asset} /></td>
