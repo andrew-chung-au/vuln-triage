@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from vulntriage.api.security import may_accept_risk, require_session
@@ -308,10 +308,18 @@ def _apply_update(session: Session, asset: Asset, provided: dict[str, Any], user
 
     A change that ranks the findings first waits for a re-scan or refresh that is
     saving, then reads the asset again (``vulntriage.db.locks``). An owner change
-    neither waits nor ranks: a re-scan may need its email before it commits (#285).
+    does not take that lock or rank: a re-scan may need its email before it commits
+    (#285).
+
+    Every change then locks the asset row and reads it again (#293), so it compares,
+    audits and returns the stored values, not the copy read before another change or
+    a scan committed. Only a request that passed its checks gets here, so a refused
+    one locks nothing. The asset is locked before its findings and jobs, as the
+    delivery worker expects.
     """
     if _changes_ranks(provided):
         lock_ranks(session)
+    _lock_and_reload(session, asset)
     field_names = {
         "owner_name": "ownerName",
         "owner_email": "ownerEmail",
@@ -337,6 +345,23 @@ def _apply_update(session: Session, asset: Asset, provided: dict[str, Any], user
         )
         changed = True
     return changed
+
+
+def _lock_and_reload(session: Session, asset: Asset) -> None:
+    """Lock the asset's row and read it again, so a change starts from the stored values.
+
+    The lock is an ``UPDATE`` that changes nothing, because SQLite ignores ``FOR
+    UPDATE``: on Postgres it waits for another transaction that holds the row, and on
+    SQLite it takes the file's write lock. Waiting does not refresh a copy that is
+    already loaded, so the asset is read again after it.
+    """
+    session.execute(
+        update(Asset)
+        .where(Asset.id == asset.id)
+        .values(owner_email=Asset.owner_email)
+        .execution_options(synchronize_session=False)
+    )
+    session.refresh(asset)
 
 
 def _release_held_jobs(session: Session, asset: Asset) -> None:
