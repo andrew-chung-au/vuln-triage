@@ -81,6 +81,9 @@ issue-close: ## Close an issue: make issue-close N=<issue number>
 	$(if $(ISSUE_DIGITS_LEFT),$(error N must be an issue number: got '$(N)'))
 	gh api -X PATCH repos/{owner}/{repo}/issues/$(N) -f state=closed
 
+# make expands exported variables, so an exported TITLE would run a typed $(shell ...).
+unexport TITLE
+
 issue-create: ## Create an issue from a file: make issue-create TITLE="..." FILE=<path under .scratch/>
 	$(if $(value TITLE),,$(error Usage: make issue-create TITLE="..." FILE=<path under .scratch/>))
 	$(if $(filter -%,$(value TITLE)),$(error TITLE must not start with '-': got '$(value TITLE)'))
@@ -98,7 +101,7 @@ issue-create: ## Create an issue from a file: make issue-create TITLE="..." FILE
 	@test "$$(printf '%s' '$(value TITLE)' | wc -c)" -le 256 || { echo "TITLE is longer than 256 bytes; shorten it" >&2; exit 1; }
 	@size=$$(wc -c < "$(FILE)"); test "$$size" -le $(MAX_ISSUE_BODY_BYTES) || { echo "FILE is $$size bytes; the limit is $(MAX_ISSUE_BODY_BYTES)" >&2; exit 1; }
 	@$(SCAN_ISSUE_BODY) "$(FILE)"
-	@if [ "$(DRY_RUN)" = "1" ]; then echo "DRY_RUN: would create an issue from $(FILE)"; else gh issue create --title '$(value TITLE)' --body-file "$(FILE)"; fi
+	@if [ "$(DRY_RUN)" = "1" ]; then echo "DRY_RUN: would create an issue from $(FILE)"; else gh api repos/{owner}/{repo}/issues -f title='$(value TITLE)' -F "body=@$(FILE)" --jq .html_url; fi
 
 .PHONY: issue-dump issue-comment issue-close issue-create
 
