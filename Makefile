@@ -47,6 +47,15 @@ ISSUE_FILE_CHARS = a b c d e f g h i j k l m n o p q r s t u v w x y z \
 	0 1 2 3 4 5 6 7 8 9 . _ - /
 ISSUE_FILE_CHARS_LEFT = $(call strip_allowed,$(ISSUE_FILE_CHARS),$(value FILE))
 
+# In the Kiro sandbox the origin remote is a gateway URL that gh cannot match to a
+# repository, so {owner}/{repo} does not resolve (#303). Name the repository from
+# that URL. Elsewhere GH_REPO stays unset and gh reads the remote as before.
+ORIGIN_URL := $(shell git remote get-url origin 2>/dev/null)
+ifneq ($(findstring .kiro.dev/github/,$(ORIGIN_URL)),)
+GH_REPO ?= $(patsubst %.git,%,$(lastword $(subst /github/, ,$(ORIGIN_URL))))
+export GH_REPO
+endif
+
 # GitHub's comment and body limit is about 65 KB; keep a margin.
 MAX_ISSUE_BODY_BYTES = 60000
 SCAN_ISSUE_BODY = bash _docs/agent-kit/scripts/scan-issue-body.sh
