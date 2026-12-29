@@ -303,6 +303,45 @@ describe("assets page states", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  describe("a later refresh that fails (#283)", () => {
+    // An owned asset with one finding and an ownerless asset with none, loaded successfully.
+    async function openAssets() {
+      const shop = owned("shop");
+      vi.spyOn(mockServices, "listAssets").mockResolvedValue([shop, ownerless("orphan")]);
+      vi.spyOn(mockServices, "listFindings").mockResolvedValue([finding("1", { asset: shop })]);
+      const app = renderApp("/assets");
+      await screen.findByText("1 finding");
+      return app;
+    }
+
+    function expectLoadedDataOnScreen() {
+      expect(screen.getByText("shop")).toBeInTheDocument();
+      expect(screen.getAllByText("orphan").length).toBeGreaterThan(0);
+      expect(screen.getByText("1 finding")).toBeInTheDocument();
+      expect(screen.getByText("none")).toBeInTheDocument();
+      expect(screen.queryByText("unavailable")).toBeNull();
+      expect(screen.getByText(/1 asset has no owner/)).toHaveTextContent(
+        "1 asset has no owner: orphan. Owner notifications are held until an owner email is set.",
+      );
+    }
+
+    it("keeps the assets, their counts and the banner when the assets refresh fails", async () => {
+      const { queryClient } = await openAssets();
+      vi.spyOn(mockServices, "listAssets").mockRejectedValue(failure());
+      await act(() => queryClient.refetchQueries({ queryKey: ["assets"] }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("The assets could not be refreshed");
+      expectLoadedDataOnScreen();
+    });
+
+    it("keeps the assets and their counts, with no unavailable, when the findings refresh fails", async () => {
+      const { queryClient } = await openAssets();
+      vi.spyOn(mockServices, "listFindings").mockRejectedValue(failure());
+      await act(() => queryClient.refetchQueries({ queryKey: ["findings"] }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("The finding counts could not be refreshed");
+      expectLoadedDataOnScreen();
+    });
+  });
+
   it("still shows the assets, with unavailable counts, when only the findings fail", async () => {
     vi.spyOn(mockServices, "listFindings").mockRejectedValue(failure());
     renderApp("/assets");
