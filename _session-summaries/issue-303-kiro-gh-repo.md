@@ -47,7 +47,7 @@ none. `AGENTS.md` and `_docs/agent-kit/environments.md` don't describe a Kiro en
 
 ## Approval records posted
 
-- #303: [Protected-change approval record](https://github.com/andrew-chung-au/vuln-triage/issues/303) for `bc58166` (`Makefile`). The link is to the issue; the record is its latest comment before this summary.
+- #303: [Protected-change approval record](https://github.com/andrew-chung-au/vuln-triage/issues/303#issuecomment-8196694383) for `bc58166` (`Makefile`).
 
 ## Permission review
 
