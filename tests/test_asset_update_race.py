@@ -141,13 +141,56 @@ def assert_rank_is_current(factory: sessionmaker[Session], repo: Repo, tier: str
 # -- two overlapping changes -------------------------------------------------
 
 
-def test_clear_the_email_then_lower_criticality(factory, monkeypatch) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
+def overlap_at_the_asset_write(
+    factory: sessionmaker[Session],  # noqa: F811
+    asset_id: int,
+    first: tuple[TestClient, dict[str, Any]],
+    second: tuple[TestClient, dict[str, Any]],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The second request stops just before its first ``UPDATE assets``, until the
+    first has committed.
+
+    A criticality or exposure change reads the asset again after the rank lock
+    (#292), so ``overlap``, which stops it before that, cannot show a stale copy. Here
+    it has taken the rank lock and read the asset; the first request must not need
+    the rank lock, or it would wait for the second on Postgres.
+    """
+    engine = factory.kw["bind"]
+    stopped, resume = threading.Event(), threading.Event()
+    responses: dict[str, Any] = {}
+
+    def note(conn, cursor, statement, parameters, context, many) -> None:  # type: ignore[no-untyped-def]
+        if not stopped.is_set() and " ".join(statement.split()).upper().startswith("UPDATE ASSETS"):
+            stopped.set()  # only the second request runs until it has stopped
+            _wait(resume)
+
+    def send(name: str, client: TestClient, body: dict[str, Any]) -> None:
+        responses[name] = client.patch(f"/assets/{asset_id}", json=body)
+
+    event.listen(engine, "before_cursor_execute", note)
+    try:
+        second_side = Side(lambda: send("second", *second))
+        try:
+            _wait(stopped)
+            Side(lambda: send("first", *first)).finish()
+        finally:
+            resume.set()
+        second_side.finish()
+    finally:
+        event.remove(engine, "before_cursor_execute", note)
+
+    for name in ("first", "second"):
+        assert responses[name].status_code == 200, (name, responses[name].text)
+    return responses["first"].json(), responses["second"].json()
+
+
+def test_clear_the_email_then_lower_criticality(factory) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
     """Row 1: the second response shows the cleared email and the new criticality."""
     repo = kev_asset(factory)
     client = lead_client(factory)
 
-    first, second = overlap(
-        monkeypatch, repo.asset_id,
+    first, second = overlap_at_the_asset_write(
+        factory, repo.asset_id,
         (client, {"ownerEmail": None}), (second_client(client), {"criticality": "low"}),
     )
 
@@ -306,14 +349,22 @@ def test_a_change_that_waits_for_the_first_to_commit(factory, monkeypatch) -> No
 # -- a scan that finishes during a change -----------------------------------
 
 
+class NewCommitReader(FakeReader):
+    """A later commit whose lockfile has a line the scan cannot read as a pin."""
+
+    def resolve_commit(self, owner: str, repo: str) -> str | None:
+        return "f" * 40
+
+
 def test_a_scan_that_commits_during_a_change_is_in_the_response(factory, monkeypatch) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
     repo = Repo(factory)
     client = lead_client(factory)
     before = client.get(f"/assets/{repo.asset_id}").json()
     apply_update = assets_api._apply_update
+    reader = NewCommitReader({"requirements.txt": "pkg==2.0.1\nother\n"})
 
     def scan_then_apply(session: Session, asset: Asset, provided: Any, user: Any) -> bool:
-        Side(lambda: repo.scan(reader=FakeReader(unavailable=True))).finish()
+        Side(lambda: repo.scan(reader=reader)).finish()
         return apply_update(session, asset, provided, user)
 
     monkeypatch.setattr(assets_api, "_apply_update", scan_then_apply)
@@ -323,9 +374,10 @@ def test_a_scan_that_commits_during_a_change_is_in_the_response(factory, monkeyp
     assert response.status_code == 200
     body = response.json()
     after = client.get(f"/assets/{repo.asset_id}").json()
-    assert (body["scanStatus"], body["scanFailureReason"]) == ("scan failed", "repository unavailable")
-    assert body["lastScanAt"] != before["lastScanAt"]
     assert {k: body[k] for k in SCAN_FIELDS} == {k: after[k] for k in SCAN_FIELDS}
+    for key in ("scanStatus", "lastScanAt", "lastCommitSha", "scanWarnings"):
+        assert body[key] != before[key], key
+    assert body["lastCommitSha"] == "f" * 40 and body["scanWarnings"]
     assert body["ownerName"] == after["ownerName"] == "Bea"
 
 
