@@ -235,7 +235,7 @@ def test_a_finding_restored_below_p1_is_still_notified(factory) -> None:  # type
 
 
 def test_a_finding_that_was_fixed_before_it_was_withdrawn(factory) -> None:  # type: ignore[no-untyped-def]
-    """It is restored to ``open`` in the same lifecycle, so its job is current again."""
+    """It relapses (#294): ``open`` in a new lifecycle, so only the new job is sent."""
     repo = Repo(factory)
     client = lead_client(factory)
     poll(factory, new_sink())
@@ -247,14 +247,19 @@ def test_a_finding_that_was_fixed_before_it_was_withdrawn(factory) -> None:  # t
     repo.scan()
     assert repo.finding().status == "withdrawn"
     patch(client, repo.asset_id, ownerEmail=EMAIL)
+    before = job_row(factory, job)
+    assert before["state"] == OWNERLESS
 
     repo.versions["pkg"] = "1.0.0"
     repo.reinstate()
     repo.scan()
 
     assert repo.finding().status == "open"
-    assert repo.finding().current_lifecycle_id == lifecycle_id
-    assert_sent_once(factory, job)
+    assert repo.finding().current_lifecycle_id != lifecycle_id
+    new = repo.job()
+    assert new != job
+    assert_sent_once(factory, new, jobs=2)
+    assert job_row(factory, job) == before
 
 
 def test_a_release_changes_only_state_error_code_and_release_time(factory) -> None:  # type: ignore[no-untyped-def]

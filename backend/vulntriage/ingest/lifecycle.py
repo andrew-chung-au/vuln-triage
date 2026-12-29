@@ -12,8 +12,11 @@ A scan (registration or re-scan) drives every finding through its status machine
   ``fixed`` and the finding is not deleted.
 - A reinstated advisory (E4 restore): if the installed version is still in range,
   the finding returns to the status it had before withdrawal (``open`` or
-  ``risk accepted``, the latter naming the earlier acceptance entry); if it is
-  outside every range it becomes ``fixed``.
+  ``risk accepted``, the latter naming the earlier acceptance entry) and resumes
+  its lifecycle; if it is outside every range it becomes ``fixed``. A finding that
+  was ``fixed`` before the withdrawal and is back in range relapses (#294): it is
+  reopened as in E7, in a new ``Lifecycle``, and an acceptance that ended with the
+  fix is not restored.
 - A ``fixed`` finding whose vulnerable version returns (E7) becomes ``open`` and
   starts a new ``Lifecycle``.
 
@@ -250,6 +253,12 @@ def _restore_from_withdrawn(session: Session, finding: Finding, state: MatchStat
         return
     prior = finding.status_before_withdrawal or FindingStatus.OPEN.value
     _set_dependency_links(session, finding, state.dependency_ids)
+    finding.status_before_withdrawal = None
+    if prior == FindingStatus.FIXED.value:
+        # A relapse (#294): the fix had ended the lifecycle, so this is an E7 reopen,
+        # even if a person had accepted the risk before the fix.
+        _reopen(session, finding)
+        return
     if prior == FindingStatus.RISK_ACCEPTED.value:
         restores = _last_acceptance_entry_id(session, finding.id)
         finding.status = FindingStatus.RISK_ACCEPTED.value
@@ -258,7 +267,6 @@ def _restore_from_withdrawn(session: Session, finding: Finding, state: MatchStat
     else:
         finding.status = FindingStatus.OPEN.value
         _audit(session, finding.id, FindingStatus.WITHDRAWN.value, FindingStatus.OPEN.value)
-    finding.status_before_withdrawal = None
 
 
 def _set_fixed_from_withdrawn(session: Session, finding: Finding) -> None:
