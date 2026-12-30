@@ -44,4 +44,7 @@ echo "== running the integration cases against Postgres =="
 # cases); here they run against Postgres via VT_TEST_DATABASE_URL.
 backend/.venv/bin/pytest -c backend/pyproject.toml -m sqlite_integration tests
 
+echo "== running the Alembic migration chain against Postgres (#201) =="
+backend/.venv/bin/pytest -c backend/pyproject.toml -m postgres_migration tests
+
 echo "== integration run OK =="
