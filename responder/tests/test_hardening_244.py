@@ -122,7 +122,9 @@ def test_s1_a_preexisting_branch_with_an_open_pr_is_not_deleted(result):
     assert preserved and preserved[0]["branch"] == BRANCH
 
 
-def test_s1_a_preexisting_branch_the_run_pushed_to_is_deleted_only_when_its_sha_changed():
+def test_s1_a_preexisting_branch_the_run_pushed_to_is_kept_and_logged():
+    """#256 R2 (approved change to this #244 test): a branch that existed before the run is never
+    deleted, even if the failed run pushed to it; the move is logged for a human to review."""
     branches = FakeBranchClient({BRANCH})
 
     def pushed(s):
@@ -131,7 +133,9 @@ def test_s1_a_preexisting_branch_the_run_pushed_to_is_deleted_only_when_its_sha_
 
     runner, lines = runner_for(pushed, branches)
     runner.run("fp1", "42")
-    assert branches.deleted == [BRANCH]
+    assert branches.deleted == [] and branches.branches[BRANCH] == "sha-1"
+    assert [e["event"] for e in events(lines) if e["event"] == "branch_changed_by_failed_run"] == [
+        "branch_changed_by_failed_run"]
 
     unchanged = FakeBranchClient({BRANCH})
     runner, lines = runner_for(lambda s: AgentResult("error", MODEL), unchanged)
@@ -173,13 +177,21 @@ def pr(number, *, ref=BRANCH, repo="owner/repo"):
     return {"number": number, "state": "open", "head": {"ref": ref, "repo": None if repo is None else {"full_name": repo}}}
 
 
-def pr_runner(branches, url="https://github.com/owner/repo/pull/7"):
+def pr_runner(branches, url="https://github.com/owner/repo/pull/7", *, push=False):
+    """With ``push``, the fake agent pushes ``responder/fp1`` and PR 7's head is that commit (#256)."""
     backend = FakeBackend()
     backend.add_finding("42", ["failed"])
     api = ResponderApi("http://backend.test", "tok", transport=httpx.MockTransport(backend.handler))
     lines: list[str] = []
+
+    def behaviour(s):
+        if push:
+            branches.push(BRANCH)
+            branches.pulls[7]["head"]["sha"] = branches.branches[BRANCH]
+        return AgentResult("pull_request_opened", MODEL, pull_request=url)
+
     runner = RealRunner(api, ActionLog(lines.append), MODEL,
-                        lambda m, ctx: Session(lambda s: AgentResult("pull_request_opened", MODEL, pull_request=url)),
+                        lambda m, ctx: Session(behaviour),
                         git=FakeCheckoutGit(), branches=branches, timeout_seconds=5, timeout_grace_seconds=0.0,
                         repo="owner/repo")
     return runner, lines
@@ -187,7 +199,7 @@ def pr_runner(branches, url="https://github.com/owner/repo/pull/7"):
 
 def test_s4_this_runs_pull_request_is_accepted():
     branches = FakeBranchClient(pulls={7: pr(7)})
-    runner, lines = pr_runner(branches)
+    runner, lines = pr_runner(branches, push=True)  # #256: this run's PR carries its push
     assert runner.run("fp1", "42") == "pull_request_opened"
 
 

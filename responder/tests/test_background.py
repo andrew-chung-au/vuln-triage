@@ -60,6 +60,8 @@ class Script:
         class Session:
             def run(self, system_prompt, task):
                 script.started.append(ctx.fingerprint)
+                if script.branches is not None:
+                    script.branches.pushes += 1  # the agent pushed this run's branch (#256)
                 return script.behaviour(script, ctx.fingerprint)
 
         return Session()
@@ -104,12 +106,20 @@ def wait_until(pred, timeout=10.0):
 
 
 class OwnPrBranches(FakeBranchClient):
-    """Any pull request number read back is a PR of the current run, in the configured repo."""
+    """Any pull request number read back is a PR of the current run, in the configured repo.
+
+    Each session moves the run's branch (the agent pushed), and the PR is open with that head,
+    as #256 requires of this run's pull request."""
 
     ref = ""
+    pushes = 0
+
+    def get_branch_sha(self, branch):
+        return f"sha-{self.pushes}" if self.pushes else None
 
     def get_pull_request(self, number):
-        return {"head": {"ref": self.ref, "repo": {"full_name": "owner/repo"}}}
+        return {"state": "open",
+                "head": {"ref": self.ref, "sha": f"sha-{self.pushes}", "repo": {"full_name": "owner/repo"}}}
 
 
 def real_rig(tmp_path: Path, behaviour=None, **over) -> Rig:

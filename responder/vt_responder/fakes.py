@@ -42,8 +42,10 @@ class FakeBranchClient:
             raise RuntimeError("422")
         number = 100 + len(self.created)
         self.created.append({"head": head, "base": base, "title": title, "body": body})
+        # Like GitHub, the new pull request's head is the branch's head at creation (#256).
         self.pulls[number] = {"number": number, "state": "open",
-                              "head": {"ref": head, "repo": {"full_name": self._repo}}}
+                              "head": {"ref": head, "sha": self.branches.get(head),
+                                       "repo": {"full_name": self._repo}}}
         return f"https://github.com/{self._repo}/pull/{number}"
 
     def push(self, branch: str) -> None:

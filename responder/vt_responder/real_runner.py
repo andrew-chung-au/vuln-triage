@@ -59,6 +59,13 @@ _PR_NUMBER = re.compile(r"https://github\.com/[^/]+/[^/]+/pull/([0-9]+)")
 MAX_FAILURE_TEXT = 500  # most agent text a run_failed line carries
 MAX_DENIED_CALL_CHARS = 200  # each denied tool call in run_failed (at most 5 of them)
 _UNKNOWN = object()  # the branch could not be inspected before the session: never delete it
+_NO_CLEANUP = object()  # no session ran, so this run pushed nothing: do not touch the remote (#256)
+_SHA = re.compile(r"[0-9A-Za-z_-]{1,64}")
+
+
+def _sha_only(value: Any) -> str:
+    """A SHA for the log, or ``"?"``: only a short token of safe characters is written (#256)."""
+    return value if isinstance(value, str) and _SHA.fullmatch(value) else "?"
 
 
 @dataclass(frozen=True)
@@ -132,9 +139,12 @@ class RealRunner:
     afterwards (also on error). The run is bounded by ``timeout_seconds``; any
     session error or timeout is a failed run (``error``). A failed or no-change
     run deletes a ``responder/<fingerprint>`` branch only if THIS run created it
-    (absent before the session, or its SHA changed); a branch that existed and is
-    unchanged is kept and logged as ``branch_preserved`` (#244 S1). The agent's
-    processes are stopped before the checkout is removed and the branch deleted.
+    (absent before the session, present after). A branch that existed before is
+    never deleted (#256): unchanged it is logged ``branch_preserved`` (#244 S1),
+    moved ``branch_changed_by_failed_run``. A run that ends before its session
+    starts does not touch the remote branch. A reported pull request must be open
+    and carry this run's push (#256). The agent's processes are stopped, and how
+    many is logged, before the checkout is removed and the branch deleted.
     """
 
     def __init__(self, api: ResponderApi, log: ActionLog, model: str, make_session, *,
@@ -211,17 +221,19 @@ class RealRunner:
         # responder/<fp> already exists and where it points (S1), so cleanup only ever
         # removes what this run created.
         before = self._snapshot_branch(fingerprint, finding_id)
-        result, failure = self._run_session(fingerprint, finding_id)
+        result, failure, session_ran = self._run_session(fingerprint, finding_id)
         if result is None:
+            # #256: if no session started (checkout, install or session build failed), this run
+            # pushed nothing, so the remote branch is not touched at all.
             return self._finish_failed(fingerprint, finding_id, failure or "agent_session_failed",
-                                       before=before)
+                                       before=before if session_ran else _NO_CLEANUP)
 
         served = result.model or self._model
         if result.outcome == "pull_request_opened" and result.pull_request:
             if self._pr_url and not self._pr_url.fullmatch(result.pull_request):
                 return self._finish_failed(fingerprint, finding_id, "pull_request_url_invalid",
                                            model=served, before=before)
-            problem = self._check_pull_request(fingerprint, result.pull_request)
+            problem = self._check_pull_request(fingerprint, result.pull_request, before)
             if problem:
                 return self._finish_failed(fingerprint, finding_id, problem, model=served, before=before)
             log.emit("pull_request_opened", outcome="agent", fingerprint=fingerprint,
@@ -238,8 +250,12 @@ class RealRunner:
                                    model=served, before=before, explanation=result.explanation,
                                    denied_calls=result.denied_calls)
 
-    def _check_pull_request(self, fingerprint: str, url: str) -> str | None:
-        """S4: the reported PR must be a pull request of this run. Returns a failure reason or None."""
+    def _check_pull_request(self, fingerprint: str, url: str, before: Any = None) -> str | None:
+        """S4: the reported PR must be a pull request of this run. Returns a failure reason or None.
+
+        It must be on ``responder/<fp>`` in this repository (#244), be open, and carry this run's
+        push (#256): the branch's head moved during the session and is the PR's head. An earlier
+        run's PR on the same branch name, or a closed or merged one, is not this run's work."""
         if not self._repo or self._branches is None:
             return None  # not configured to verify (tests and stub-like wiring)
         found = _PR_NUMBER.fullmatch(url)
@@ -256,16 +272,28 @@ class RealRunner:
         same_repo = str(head_repo.get("full_name", "")).lower() == self._repo.lower()
         if head.get("ref") != BRANCH_PREFIX + fingerprint or not same_repo:
             return "pull_request_not_this_runs"
+        if pull.get("state") != "open":
+            return "pull_request_not_open"
+        if before is _UNKNOWN:
+            return "pull_request_not_this_runs"  # cannot tell whether this run pushed
+        try:
+            now = self._branches.get_branch_sha(BRANCH_PREFIX + fingerprint)
+        except Exception:  # noqa: BLE001
+            return "pull_request_unreadable"
+        if now is None or now == before or head.get("sha") != now:
+            return "pull_request_not_this_runs"
         return None
 
     def _run_session(self, fingerprint: str, finding_id: str | None):
-        """Run one bounded session in a fresh checkout. Returns ``(result, failure_reason)``.
+        """Run one bounded session in a fresh checkout. Returns ``(result, failure_reason, session_ran)``.
 
+        ``session_ran`` is whether ``session.run`` started, so the agent may have pushed (#256).
         Order on every exit (S3): stop the agent's processes, then the checkout is
         removed (leaving the ``with``), then the caller deletes the branch.
         """
         marker = uuid.uuid4().hex
         deadline = time.monotonic() + self._timeout
+        started = False
         try:
             cm = fresh_checkout(self._git) if self._git is not None else nullcontext(None)
             with cm as path:
@@ -276,7 +304,7 @@ class RealRunner:
                     self._installer.install(path, timeout=self._timeout)
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
-                        return None, "agent_timeout"
+                        return None, "agent_timeout", False
                 # The cloned head and .git/config, recorded before the agent can touch either (#260).
                 snapshot = (self._publisher.snapshot(path)
                             if path is not None and self._publisher is not None else None)
@@ -284,6 +312,7 @@ class RealRunner:
                 ctx = RunContext(fingerprint, path, policy, self._log, self._max_turns, remaining,
                                  run_marker=marker, max_budget_usd=self._budget)
                 session = self._make_session(self._model, ctx)
+                started = True
                 try:
                     result = _call_with_timeout(
                         lambda: session.run(self._system_prompt, self._task_builder(fingerprint, finding_id)),
@@ -293,17 +322,17 @@ class RealRunner:
                 if result.outcome == "fixed":
                     # The agent is stopped; now the runner's own checks, push and pull request.
                     result = self._publish(path, snapshot, fingerprint, finding_id, result)
-                return result, None
+                return result, None, True
         except CheckoutError:
-            return None, "checkout_failed"
+            return None, "checkout_failed", started
         except InstallError:
-            return None, "install_failed"
+            return None, "install_failed", started
         except PublishError as exc:
-            return None, exc.reason
+            return None, exc.reason, started
         except (_RunTimeout, TimeoutError):
-            return None, "agent_timeout"
+            return None, "agent_timeout", started
         except Exception as exc:  # noqa: BLE001 - any session failure is a failed run
-            return None, f"agent_session_failed:{type(exc).__name__}"
+            return None, f"agent_session_failed:{type(exc).__name__}", started
 
     def _publish(self, path: Path | None, snapshot: Snapshot | None, fingerprint: str,
                  finding_id: str | None, result: AgentResult) -> AgentResult:
@@ -316,10 +345,14 @@ class RealRunner:
 
     def _stop_agent(self, marker: str, fingerprint: str, finding_id: str | None) -> None:
         try:
-            self._kill_agent(marker)
+            killed = self._kill_agent(marker)
         except Exception:  # noqa: BLE001 - a failed kill must not stop the cleanup after it
             self._log.emit("agent_kill_failed", outcome="error", fingerprint=fingerprint,
                            finding_id=finding_id)
+            return
+        count = killed if isinstance(killed, int) and not isinstance(killed, bool) else 0
+        self._log.emit("agent_processes_killed", outcome="ok", fingerprint=fingerprint,
+                       finding_id=finding_id, count=count)
 
     def _snapshot_branch(self, fingerprint: str, finding_id: str | None):
         """The head SHA of ``responder/<fp>`` now, ``None`` if absent, ``_UNKNOWN`` if unreadable."""
@@ -331,9 +364,11 @@ class RealRunner:
             return _UNKNOWN
 
     def _cleanup_branch(self, fingerprint: str, finding_id: str | None, before: Any = None) -> None:
-        """Delete ``responder/<fp>`` only if this run created it: it was absent before the
-        session, or its head SHA changed. Otherwise leave it and log ``branch_preserved``."""
-        if self._branches is None:
+        """Delete ``responder/<fp>`` only if this run created it: absent before the session and
+        present now. A branch that existed before is never deleted or reset (#256): unchanged it
+        is logged ``branch_preserved``; moved, ``branch_changed_by_failed_run`` with both SHAs, so
+        a human can review it. With ``_NO_CLEANUP`` (no session ran) the remote is not touched."""
+        if self._branches is None or before is _NO_CLEANUP:
             return
         branch = BRANCH_PREFIX + fingerprint
         try:
@@ -343,8 +378,13 @@ class RealRunner:
             now = self._branches.get_branch_sha(branch)
             if now is None:
                 return  # nothing there
-            if before is not None and now == before:
-                self._preserved(fingerprint, finding_id, branch, "existed_before_run_unchanged")
+            if before is not None:
+                if now == before:
+                    self._preserved(fingerprint, finding_id, branch, "existed_before_run_unchanged")
+                else:
+                    self._log.emit("branch_changed_by_failed_run", outcome="kept", fingerprint=fingerprint,
+                                   finding_id=finding_id, branch=branch,
+                                   old_sha=_sha_only(before), new_sha=_sha_only(now))
                 return
             deleted = self._branches.delete_branch_if_exists(branch)
         except Exception:  # noqa: BLE001
