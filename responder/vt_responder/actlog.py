@@ -33,6 +33,11 @@ _ALLOWED = frozenset(
         "denied_calls",
         "model",
         "tool",
+        # #256: how many agent processes were killed, and a moved branch's old and new head SHA
+        # (the runner writes only an int, and only SHAs of letters, digits, "_" and "-").
+        "count",
+        "old_sha",
+        "new_sha",
     }
 )
 
