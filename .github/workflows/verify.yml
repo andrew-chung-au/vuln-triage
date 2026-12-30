@@ -68,6 +68,29 @@ jobs:
       - run: make backend-install
       - run: make test-integration
 
+  # The light dependency security scan (#140, C-SCAN): the fixture self-test, then
+  # the application's own production lockfiles. Fails on high or critical, reports
+  # lower. It reaches only public advisory services (PyPI, OSV, the npm registry),
+  # never the application's live feeds, and uses no secret. pip-audit is installed
+  # as a tool, not an application dependency, and nothing is installed from the
+  # lockfiles.
+  security-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: astral-sh/setup-uv@v5
+        with: { version: "0.13.1" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "24.22.0" }
+      - run: uv tool install pip-audit==2.10.1
+      - run: make security-scan-selftest
+      - run: make security-scan
+
   # The telemetry Compose job (issue #157, task 25): the backend's span/log
   # helpers against the observability stack (Collector -> Prometheus/Tempo/Loki).
   # ubuntu-latest ships Docker + Docker Compose. Runs only the `compose`-marked

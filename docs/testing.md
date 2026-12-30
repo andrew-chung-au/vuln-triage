@@ -321,7 +321,14 @@ The responder reads logs from Loki with the Grafana/Loki viewer token, not from 
 
 ## Light security scan in CI
 
-`C-SCAN` runs on every PR in the `security-scan` job on `ubuntu-latest`; the command is `make security-scan` (planned). Its scope is the application's own lockfiles and manifests, not a live service. It fails on high and critical findings in production dependencies and reports lower ones. `C-FIXTURE-VULN` makes a deliberately vulnerable fixture non-zero; `C-FIXTURE-CLEAN` passes a clean fixture. `VERIFY:` the chosen tools (for example `pip-audit` and `npm audit --omit=dev`) and their licence and behaviour; adding either needs approval.
+`C-SCAN` runs on every PR in the `security-scan` job on `ubuntu-latest`: `make security-scan-selftest`, then `make security-scan` (`ci/security-scan.sh`, #140).
+- **Scope:** the production dependencies in the application's own lockfiles, `backend/uv.lock`, `responder/uv.lock` and `frontend/package-lock.json`, not a live service.
+- **Python:** `uv export --frozen --no-dev` feeds `pip-audit==2.10.1`. pip-audit gives no severity, so `ci/security_audit.py` looks each finding up in OSV, using the GitHub record's label. No label counts as high.
+- **npm:** `npm audit --omit=dev`.
+- **Pass and fail:** high and critical findings fail; moderate and low are printed and reported only. A missing lockfile, a tool or advisory-service error, or malformed output fails closed. The lockfiles are checked unchanged afterwards.
+- **Fixtures:** `C-FIXTURE-VULN` (`tests/fixtures/security/vuln/`) must exit 1 with its recorded high and critical advisories marked `[FAIL]`. `C-FIXTURE-CLEAN` (`clean/`) must pass. `low/` must pass with its moderate advisories reported only; `dev-only/` must pass, with its vulnerable packages only in dev dependencies; `missing/` must fail closed.
+- **Offline cases:** `tests/test_security_audit.py` (`unit`) checks the classification without network.
+- **Tools:** `pip-audit` and `npm audit --omit=dev`, human-approved on 2026-10-23.
 
 "Light" means dependency auditing only. Secret scanning and SAST are explicitly out of scope (architecture Suggested additions / later work), so the scan has a limit.
 
@@ -335,7 +342,7 @@ Every job runs on a pull request and on a review-branch push; a push to `main` r
 | `sqlite-integration` | `ubuntu-latest` | `make test` | SQLite `I-*` cases, including `I-OWNER-SEND`, `I-OWNER-ONCE`, `I-OWNER-HOLD`, `I-OWNER-NOAWS` and `I-OWNER-SENDER` (in-process sink form) and `I-SCHED` |
 | `frontend` | `ubuntu-latest` | `make frontend-test`, `make frontend-typecheck` | `F-*` |
 | `openapi-validation` | `ubuntu-latest` | `make openapi-validate` and the backend conformance test | OpenAPI conformance, `I-CONTRACT` |
-| `security-scan` | `ubuntu-latest` | `make security-scan` (planned) | `C-*` |
+| `security-scan` | `ubuntu-latest` | `make security-scan-selftest`, `make security-scan` | `C-*` |
 | Future: `workflow-export` | `ubuntu-latest` | `make test-workflows` (planned) | `W-EXPORT` |
 | `postgres-integration` | `ubuntu-latest` with Compose | `make test-integration` (planned) | `I-*` on Postgres (the MailHog form of `I-OWNER-NOAWS` and `I-OWNER-SENDER` runs in `make test-compose`, the `telemetry` job, because MailHog is a Compose container of the observability stack) |
 | Future: `e2e` | `ubuntu-latest` with Compose | `make test-e2e` (planned) | `E-*` |
