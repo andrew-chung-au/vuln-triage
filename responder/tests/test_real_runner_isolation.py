@@ -98,8 +98,15 @@ def rig_with_repo(behaviour, repo):
     api = ResponderApi("http://backend.test", "tok", transport=httpx.MockTransport(backend.handler))
     lines: list[str] = []
     # #244 S4: the reported pull request is read back and must be this run's (PR 7 here).
-    branches = FakeBranchClient(pulls={7: {"head": {"ref": BRANCH, "repo": {"full_name": "owner/repo"}}}})
-    runner = RealRunner(api, ActionLog(lines.append), MODEL, lambda m, ctx: Session(behaviour),
+    # #256: it is open and its head is the commit the agent pushed in this session.
+    branches = FakeBranchClient(pulls={7: {"state": "open", "head": {"ref": BRANCH, "repo": {"full_name": "owner/repo"}}}})
+
+    def pushed_then(s):
+        branches.push(BRANCH)
+        branches.pulls[7]["head"]["sha"] = branches.branches[BRANCH]
+        return behaviour(s)
+
+    runner = RealRunner(api, ActionLog(lines.append), MODEL, lambda m, ctx: Session(pushed_then),
                         git=FakeCheckoutGit(), branches=branches, timeout_seconds=5,
                         timeout_grace_seconds=0.0, repo=repo)
     return runner, lines
