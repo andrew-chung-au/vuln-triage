@@ -383,6 +383,19 @@ test-integration: ## Run the integration cases against Postgres (vt-test Compose
 
 postgres-integration: test-integration ## CI alias for the postgres-integration job (task 19 wires it in)
 
+.PHONY: security-scan security-scan-selftest
+
+# --- Light security scan (#140) ------------------------------------------
+# Audit the production dependencies in backend/uv.lock, responder/uv.lock and
+# frontend/package-lock.json: fail on high or critical, report lower. Needs
+# network and pip-audit==2.10.1; runs in the security-scan CI job, not in make verify.
+
+security-scan: ## Audit production deps; fail on high/critical, report lower (needs network)
+	@bash ci/security-scan.sh
+
+security-scan-selftest: ## Run the committed security fixtures through the scanner (needs network)
+	@bash ci/security-scan-selftest.sh
+
 # --- Compose telemetry/alert/responder tests (issue #157, task 25) -------
 # Run the selected JOB's cases against the observability stack in Compose.
 # Needs Docker; runs in CI (the telemetry/alert/responder jobs) or on the
