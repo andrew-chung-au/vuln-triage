@@ -80,3 +80,23 @@ def test_the_patch_plants_the_defect_only_with_the_switch_on(tmp_path, fixed_ver
 def test_main_does_not_carry_the_defect(tmp_path: Path) -> None:
     """Without the patch, the switch alone changes nothing: PR #265 removed the code."""
     assert _probe(_copy(tmp_path), "", "notify_no_fix") == "formatted"
+
+
+# -- #314: the tests PR #265 changed, put back on a drill branch ------------------------------------------
+
+TESTS_PATCH = ROOT / "ci" / "drill" / "notify_no_fix-tests.patch"
+TEST_FILES = ("test_demo_defect.py", "test_notifications.py", "test_notify_no_fixed_version.py")
+
+
+def test_the_tests_patch_still_applies_and_restores_the_planted_failure_tests(tmp_path: Path) -> None:
+    (tmp_path / "tests").mkdir()
+    for name in TEST_FILES:
+        shutil.copy2(ROOT / "tests" / name, tmp_path / "tests" / name)
+    applied = subprocess.run(["git", "apply", str(TESTS_PATCH)], cwd=tmp_path,
+                             capture_output=True, text=True, check=False)
+    assert applied.returncode == 0, applied.stderr
+    # The tests that assert the planted failure are back; the one that asserts the fix is gone.
+    assert "with pytest.raises(DemoDefectError)" in (tmp_path / "tests" / "test_demo_defect.py").read_text()
+    notifications = (tmp_path / "tests" / "test_notifications.py").read_text()
+    assert "def test_demo_defect_no_fix_finding_fails_sends_nothing_and_logs_no_advisory_text" in notifications
+    assert not (tmp_path / "tests" / "test_notify_no_fixed_version.py").exists()
