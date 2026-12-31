@@ -60,6 +60,8 @@ from compose_telemetry import _poll
 
 pytestmark = pytest.mark.compose
 
+_PROJECT = os.environ.get("VT_COMPOSE_PROJECT", "vt-responder")
+
 # How long past creation the firing job is backdated: just past the backend's
 # 30-minute W (as tests/test_compose_alert.py), and `claimed` so the delivery
 # worker never picks it up and flips it to `sent` before the gauge reads 1.
@@ -74,20 +76,25 @@ def _run_backend(deployment_environment: str) -> subprocess.CompletedProcess[str
 
     ``--no-deps`` keeps the db out of it (the refusal happens at import, before
     any database use); ``-e`` overrides are per-run so no compose file changes.
-    ``--build`` rebuilds the image first so a stale one is not tested. It uses the
-    stack's own file list (``_compose_base``): with ``compose.yaml`` alone the
-    rebuild replaced the stack's backend image, built from the drill copy, with
-    one from ``./backend`` (#315). The command imports the app exactly as uvicorn
-    does.
-
-    VERIFY: ``docker compose run --build`` is accepted by the Compose version in
-    CI (the flag was added to ``run`` in Compose v2; if the version rejects it,
-    run ``docker compose build backend`` first instead).
+    The image is rebuilt first so a stale one is not tested. The build uses the
+    stack's own file list (``_compose_base``): a build from ``compose.yaml`` alone
+    replaced the stack's backend image, built from the drill copy, with one from
+    ``./backend`` (#315). The run uses ``compose.yaml`` alone, so the stack's
+    overrides (``VT_FEEDS=fixtures`` among them) do not stop start-up before the
+    demo defect check. The command imports the app exactly as uvicorn does.
     """
+    build = subprocess.run(
+        [*_compose_base(), "build", "backend"],
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    assert build.returncode == 0, build.stdout + build.stderr
     return subprocess.run(
         [
-            *_compose_base(),
-            "run", "--build", "--rm", "--no-deps",
+            "docker", "compose", "-p", _PROJECT, "-f", "compose.yaml",
+            "run", "--rm", "--no-deps",
             "-e", "VT_DEMO_DEFECT=notify_no_fix",
             "-e", f"DEPLOYMENT_ENVIRONMENT={deployment_environment}",
             "backend", "python", "-c", "import vulntriage.main",
