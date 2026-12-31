@@ -4,12 +4,14 @@
 # Creates drill/<name> from main with ONE commit that:
 #   - plants the defect (ci/drill/notify_no_fix.patch, the reverse of PR #265's code change);
 #   - puts back the tests that assert it (ci/drill/notify_no_fix-tests.patch);
-#   - removes tests/test_drill_patch.py, which checks main's state and cannot pass there.
+#   - removes tests/test_drill_patch.py and tests/test_drill_plant.py, which check main's
+#     state and cannot pass there.
 # main is not changed and nothing is pushed: the operator pushes the branch. The branch
 # is never merged into main; delete it after the drill (docs/responder.md, "Run the drill again").
 #
 # Refuses an unsafe name (the responder accepts only drill/<1-40 lowercase letters, digits,
-# hyphens>), a working tree that is not clean, a missing main, or an existing branch.
+# hyphens>), a working tree that is not clean, a current branch other than main, or an
+# existing branch.
 set -euo pipefail
 
 name="${1-}"
@@ -26,8 +28,8 @@ if [ -n "$(git status --porcelain)" ]; then
   echo "the working tree is not clean; commit or stash first" >&2
   exit 1
 fi
-if ! git rev-parse --verify --quiet refs/heads/main >/dev/null; then
-  echo "no local main branch" >&2
+if [ "$(git branch --show-current)" != "main" ]; then
+  echo "switch to an up-to-date main first (git switch main; git pull --ff-only)" >&2
   exit 1
 fi
 if git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then
@@ -35,15 +37,15 @@ if git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then
   exit 1
 fi
 
-# Check both patches against main before creating anything.
-git switch -q main
+# Check both patches against main before creating anything; on a failure nothing has changed.
 git apply --check "$code_patch"
 git apply --check "$tests_patch"
 
 git switch -q -c "$branch" main
 git apply --index "$code_patch"
 git apply --index "$tests_patch"
-git rm -q tests/test_drill_patch.py
+# Both check main's state (that the patches apply, and this script), so they cannot pass here.
+git rm -q tests/test_drill_patch.py tests/test_drill_plant.py
 git commit -q -m "drill: plant the notify_no_fix defect (#314; never merge into main)"
 
 echo "Created $branch: one commit on main with the planted defect."

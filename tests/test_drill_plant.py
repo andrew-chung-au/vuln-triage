@@ -3,9 +3,9 @@
 The script runs in a small git repository built in a temporary folder, never in this
 working tree. It must create ``drill/<name>`` from ``main`` with ONE commit that plants
 the defect (``ci/drill/notify_no_fix.patch``), puts back the tests that assert it
-(``ci/drill/notify_no_fix-tests.patch``) and removes ``tests/test_drill_patch.py``, which
-checks ``main``'s state. It leaves ``main`` unchanged, pushes nothing, and refuses an
-unsafe name, a dirty tree or an existing branch.
+(``ci/drill/notify_no_fix-tests.patch``) and removes ``tests/test_drill_patch.py`` and this
+file, which check ``main``'s state. It leaves ``main`` unchanged, pushes nothing, and
+refuses an unsafe name, a dirty tree, a current branch other than main or an existing branch.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ FILES = (
     "tests/test_notifications.py",
     "tests/test_notify_no_fixed_version.py",
     "tests/test_drill_patch.py",
+    "tests/test_drill_plant.py",
     "ci/drill/notify_no_fix.patch",
     "ci/drill/notify_no_fix-tests.patch",
 )
@@ -76,6 +77,7 @@ def test_plant_makes_one_drill_commit_on_main_and_leaves_main_alone(repo: Path) 
     assert "with pytest.raises(DemoDefectError)" in (repo / "tests/test_demo_defect.py").read_text()
     assert not (repo / "tests/test_notify_no_fixed_version.py").exists()
     assert not (repo / "tests/test_drill_patch.py").exists()
+    assert not (repo / "tests/test_drill_plant.py").exists()  # it copies files the drill removes (QA, #314)
     assert "git push -u origin drill/notify-2026" in done.stdout  # the operator pushes, not the script
     assert _git(repo, "remote") == ""
 
@@ -94,6 +96,14 @@ def test_plant_refuses_a_dirty_tree(repo: Path) -> None:
     (repo / "tests/test_demo_defect.py").write_text("# local edit\n")
     done = _plant(repo, "x")
     assert done.returncode != 0 and "clean" in done.stderr
+    assert _git(repo, "branch", "--list", "drill/*") == ""
+
+
+def test_plant_refuses_when_not_on_main_and_leaves_the_branch_alone(repo: Path) -> None:
+    _git(repo, "switch", "-q", "-c", "work")
+    done = _plant(repo, "x")
+    assert done.returncode != 0 and "main" in done.stderr
+    assert _git(repo, "branch", "--show-current") == "work"
     assert _git(repo, "branch", "--list", "drill/*") == ""
 
 

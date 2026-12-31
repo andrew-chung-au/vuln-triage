@@ -86,6 +86,14 @@ def test_the_policy_allows_a_pull_request_only_into_its_base_branch(tmp_path: Pa
     no_base = "gh pr create --title Fix --head responder/fp1"
     assert default.check_command(no_base).allowed
     assert not drill.check_command(no_base).allowed
+    # "--base" as the VALUE of --title or --body is not a --base flag (QA finding, #314).
+    for hidden in ("gh pr create --title --base --head responder/fp1",
+                   "gh pr create --title Fix --body --base --head responder/fp1",
+                   f"gh pr create --title --base --body {DRILL} --head responder/fp1"):
+        assert not drill.check_command(hidden).allowed, hidden
+    # A second --base cannot switch the target.
+    assert not drill.check_command(f"gh pr create --base {DRILL} --base main --head responder/fp1").allowed
+    assert not drill.check_command(f"gh pr create --base={DRILL} --head responder/fp1").allowed
 
 
 def test_the_policy_never_allows_a_push_to_the_base_branch_or_main(tmp_path: Path):

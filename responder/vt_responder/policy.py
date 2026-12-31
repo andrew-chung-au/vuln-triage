@@ -272,9 +272,9 @@ class ToolPolicy:
         if args[:2] != ["pr", "create"]:
             return Decision.deny("command_not_allowed")
         rest = args[2:]
-        if self.base_branch != DEFAULT_BASE_BRANCH and "--base" not in rest:
-            # Without --base, gh targets the repository's default branch (main), not the drill branch.
-            return Decision.deny("command_not_allowed")
+        # Set only when the parser below reads --base as a flag, never when "--base" is the value
+        # of --title or --body (QA, #314): a raw token search would accept that.
+        base_seen = False
         i = 0
         while i < len(rest):
             flag = rest[i]
@@ -285,9 +285,14 @@ class ToolPolicy:
                 value = rest[i + 1]
                 if flag == "--head" and value != self.branch:
                     return Decision.deny("push_other_branch")
-                if flag == "--base" and value != self.base_branch:
-                    return Decision.deny("command_not_allowed")
+                if flag == "--base":
+                    if value != self.base_branch:
+                        return Decision.deny("command_not_allowed")
+                    base_seen = True
                 i += 2
                 continue
+            return Decision.deny("command_not_allowed")
+        if self.base_branch != DEFAULT_BASE_BRANCH and not base_seen:
+            # Without --base, gh targets the repository's default branch (main), not the drill branch.
             return Decision.deny("command_not_allowed")
         return Decision.ok()
