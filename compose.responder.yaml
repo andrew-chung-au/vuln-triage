@@ -69,6 +69,11 @@ services:
         condition: service_healthy
 
   backend:
+    # The responder job builds the backend from a copy of ./backend with the drill
+    # defect applied (ci/drill/notify_no_fix.patch, #315), because main does not
+    # carry it. Unset, this is ./backend, as in compose.yaml.
+    build:
+      context: ${VT_DRILL_BACKEND_CONTEXT:-./backend}
     environment:
       # Off unless the harness sets it (empty means off); the fix step of a
       # later case recreates the backend with it unset.

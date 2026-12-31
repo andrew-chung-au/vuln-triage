@@ -416,3 +416,18 @@ COMPOSE_JOBS = telemetry alert responder
 test-compose: ## Run a Compose telemetry/alert/responder job: make test-compose [JOB=<telemetry|alert|responder>]
 	$(if $(value JOB),$(if $(or $(filter-out $(COMPOSE_JOBS),$(value JOB)),$(word 2,$(value JOB))),$(error JOB must be exactly one of: $(COMPOSE_JOBS); got '$(value JOB)')),)
 	@JOB="$(value JOB)" bash ci/test-compose.sh
+
+# The responder workflow stays disabled between demo runs (#315). BRANCH uses the
+# FILE character set (letters, digits, '.', '_', '-', '/'), checked before any
+# shell command runs.
+RESPONDER_CI_BRANCH = $(value BRANCH)
+RESPONDER_CI_BRANCH_CHARS_LEFT = $(call strip_allowed,$(ISSUE_FILE_CHARS),$(value BRANCH))
+
+.PHONY: responder-ci
+
+responder-ci: ## Enable the responder workflow, run it once on a branch, wait, disable it: make responder-ci BRANCH=<branch>
+	$(if $(RESPONDER_CI_BRANCH),,$(error Usage: make responder-ci BRANCH=<branch>))
+	$(if $(RESPONDER_CI_BRANCH_CHARS_LEFT),$(error BRANCH may use only letters, digits, '.', '_', '-', '/'; got '$(value BRANCH)'))
+	$(if $(filter -%,$(RESPONDER_CI_BRANCH)),$(error BRANCH must not start with '-': got '$(value BRANCH)'))
+	$(if $(findstring ..,$(RESPONDER_CI_BRANCH)),$(error BRANCH must not contain '..': got '$(value BRANCH)'))
+	@BRANCH="$(RESPONDER_CI_BRANCH)" bash ci/responder-ci-run.sh

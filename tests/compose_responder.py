@@ -58,6 +58,7 @@ def recreate_backend(defect: str | None) -> None:
     so ``None`` really means unset, whatever the caller's environment held. Raises
     ``ComposeQueryError`` on a non-zero exit (never a skip).
     """
+    _save_backend_log()
     env = {k: v for k, v in os.environ.items() if k != "VT_DEMO_DEFECT"}
     if defect is not None:
         env["VT_DEMO_DEFECT"] = defect
@@ -66,6 +67,34 @@ def recreate_backend(defect: str | None) -> None:
     )
     if proc.returncode != 0:
         raise ComposeQueryError(f"recreating the backend failed (rc={proc.returncode}): {proc.stderr}")
+
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# ci/test-compose.sh appends the whole stack's logs here on a failed CI run, and
+# the workflow uploads it.
+_CI_LOG_FILE = os.path.join(_REPO_ROOT, ".scratch", "compose-logs-vt-responder.txt")
+
+
+def _save_backend_log() -> None:
+    """In the CI responder job, append the backend's log before a recreate (#315).
+
+    Recreating the container discards its log, so without this a failed run keeps
+    only the last backend's log. ``ci/test-compose.sh`` sets
+    ``VT_SAVE_BACKEND_LOGS=1`` in CI only, so ``make test`` (and its offline
+    checks of ``recreate_backend``) never runs it. Diagnostic only: it never
+    fails the case.
+    """
+    if os.environ.get("VT_SAVE_BACKEND_LOGS") != "1":
+        return
+    proc = _docker(["logs", "--no-color", "--timestamps", "backend"])
+    try:
+        os.makedirs(os.path.dirname(_CI_LOG_FILE), exist_ok=True)
+        with open(_CI_LOG_FILE, "a", encoding="utf-8") as fh:
+            fh.write("==== backend log before a recreate (tests/compose_responder.py) ====\n")
+            fh.write(proc.stdout)
+            fh.write(proc.stderr)
+    except OSError:
+        pass
 
 
 def backend_demo_defect() -> str:

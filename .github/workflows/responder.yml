@@ -2,14 +2,16 @@ name: responder
 # The US-15 responder Compose job (issue #161, task 29): the real Grafana alert
 # reaches the responder (stub mode), and the P-DEMO-BE loop runs twice (the cases
 # in tests/test_compose_responder.py: P-DEMO-BE, P-PROD-REFUSAL, the Grafana body
-# shape, the 401 cases). It takes about 8 to 10 minutes per take and about 20 in
-# all, so it runs on demand only (Actions -> responder -> Run workflow), not on
+# shape, the 401 cases). The cases take about 18 minutes (P-DEMO-BE about 7 and
+# 10 minutes per take, measured in CI for #315), so it runs on demand only, not on
 # every push/PR, the same split as the alert job (alert.yml). The pull-request
 # gate is the unit and SQLite cases in verify.yml.
 #
-# KNOWN FAILING: this job injects the planted demo defect that the responder's
-# own fix (PR #265) removed. It stays manual until it is rebased on another way to
-# inject a failure (docs/roadmap.md, Known limitations).
+# main does not carry the planted demo defect since the responder's own fix (PR
+# #265). ci/test-compose.sh builds this job's backend from a copy of backend/ with
+# ci/drill/notify_no_fix.patch applied (#315). The workflow is kept disabled
+# between runs: `make responder-ci BRANCH=<branch>` enables it, runs it once,
+# waits and disables it again.
 on:
   workflow_dispatch:
 
@@ -25,10 +27,8 @@ jobs:
   # Docker Compose.
   responder:
     runs-on: ubuntu-latest
-    # About 20 minutes of cases plus the image builds and the heartbeat wait. NOT
-    # yet measured in CI (the 8 to 10 minutes per take were measured on the
-    # owner's host, #233). Re-size after the first recorded run to about twice the
-    # observed time. Without this line a hung run holds a runner for 6 hours.
+    # The job took 21 minutes in CI (run 52897333073, #315), so 45 is about twice
+    # the observed time. Without this line a hung run holds a runner for 6 hours.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
