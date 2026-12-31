@@ -88,6 +88,8 @@ cleanup() {
     "${COMPOSE[@]}" logs --no-color --timestamps >".scratch/compose-logs-${PROJECT}.txt" 2>&1 || true
   fi
   "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+  # The responder job's patched copy of backend/ (#315); absent for other jobs.
+  rm -rf .scratch/drill-backend
 }
 trap cleanup EXIT
 
@@ -241,6 +243,21 @@ run_responder() {
   export VT_COMPOSE_POLL_TIMEOUT="${VT_RESPONDER_POLL_TIMEOUT:-300}"
 
   mkdir -p .scratch
+
+  # The planted defect (#315): main does not carry it since the responder's own
+  # fix (PR #265), so build the stack's backend from a copy of backend/ with
+  # ci/drill/notify_no_fix.patch applied. The working tree is not changed.
+  local drill=".scratch/drill-backend"
+  rm -rf "$drill"
+  mkdir -p "$drill"
+  tar -C backend --exclude=./.venv --exclude=./.scratch --exclude=__pycache__ -cf - . \
+    | tar -C "$drill" -xf - || return 1
+  git apply -p2 --directory="$drill" ci/drill/notify_no_fix.patch || {
+    echo "the drill defect patch no longer applies to backend/ (see ci/drill/README.md)" >&2
+    return 1
+  }
+  export VT_DRILL_BACKEND_CONTEXT="./$drill"
+  echo "== [responder] the backend image is built from $drill (drill defect applied) =="
 
   echo "== [responder] starting the app + observability + responder stack (project $PROJECT) =="
   # Grafana starts last, once the gauge heartbeat is in Prometheus, and after the
