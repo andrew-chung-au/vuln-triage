@@ -53,6 +53,7 @@ Current phase: maintenance. The v1 scope is built (see `docs/roadmap.md`); the A
 - **Create an issue:** `make issue-create TITLE="..." FILE=.scratch/<file>`: creates an issue after the same checks; direct `gh issue create` asks. Routine and allowed.
 - **Close an issue:** `make issue-close N=<number>`: closes the issue through REST. This asks, as do issue edits; neither is routine.
 - **Read-only git and GitHub:** `make branches [CONTAINS=<commit>]`, `make ci [WORKFLOW=<name>] [LIMIT=<1-100>]`, `make ci-run RUN=<id>`, `make file-at REF=<commit> FILE=<path>`: validated wrappers for branch lists, CI runs and a file at a commit.
+- **Run the responder workflow:** `make responder-ci BRANCH=<branch>`: enables the manual `responder` workflow, runs it once on the branch, waits for the run (up to 50 minutes) and disables the workflow again (#315).
 - **Permission report:** `make permission-report SINCE=<commit>`: read-only; counts the approvals recorded in `_session-summaries/` files changed after `SINCE` (exclusive), by command pattern and group. Used by the permission sweep (`_docs/agent-kit/procedures/permission-sweep.md`, last sweep in `_docs/permission-sweeps.md`).
 - **Tool versions:** `make tool-versions`: prints the version of node, npm, uv, python3 and docker, or `<tool>: missing` when a tool isn't installed. Use this instead of chained version commands.
 
