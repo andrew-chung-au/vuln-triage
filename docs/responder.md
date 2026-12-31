@@ -86,17 +86,20 @@ The recorded run: **[VulnTriage Demo Responder](https://youtu.be/B4OvaHqAeyI)** 
 
 The live run fixed the planted defect on `main`, so a new run needs a branch that carries it. `main` never does. The run is operator-run: it uses your own Claude login and a GitHub token, and you review and merge.
 
-1. **Plant.** From a clean, up-to-date `main`, run `make drill-plant NAME=<name>`, for example `NAME=notify-2027-01`. It creates `drill/<name>` from `main` with one commit:
+1. **Plant.** On a clean, up-to-date `main` (the script refuses any other branch), run `make drill-plant NAME=<name>`, for example `NAME=notify-2027-01`. It creates `drill/<name>` from `main` with one commit:
    - the planted check, from [`ci/drill/notify_no_fix.patch`](../ci/drill/README.md);
    - the tests that assert the planted failure, from `ci/drill/notify_no_fix-tests.patch`;
-   - `tests/test_drill_patch.py` removed, because it checks `main`'s state.
+   - `tests/test_drill_patch.py` and `tests/test_drill_plant.py` removed, because they check `main`'s state.
 
    It does not push.
 2. **Push the drill branch:** `git push -u origin drill/<name>`.
-3. **Run the stack from the drill branch** with `VT_DEMO_DEFECT=notify_no_fix`, `VT_FEEDS=fixtures` and `DEPLOYMENT_ENVIRONMENT=dev`, as in the recorded run. The full step list is [`_docs/drill-video-steps.md` at the `v1.0.0` tag](https://github.com/andrew-chung-au/vuln-triage/blob/v1.0.0/_docs/drill-video-steps.md). With the drill branch checked out, the backend image is built with the defect.
-4. **Point the real responder at the drill branch.** In the responder start script, the step list's A13, add `export RESPONDER_BASE_BRANCH=drill/<name>` next to `RESPONDER_MODE=real`. The responder then clones `drill/<name>`, and opens its pull request from `responder/<fingerprint>` into `drill/<name>`. It refuses to start for any value other than `main` or `drill/<1-40 lowercase letters, digits, hyphens>`. It still never pushes to its base branch or to `main`, and never merges.
-5. **Register the failing asset and watch the loop**, as in the step list: metric 1, one alert, a responder pull request into `drill/<name>`. CI runs on that pull request.
-6. **Review and merge the pull request into `drill/<name>`**, never into `main`. Recreate the backend from the merged drill branch with the switch still set; the owner mail arrives and the alert resolves.
-7. **Delete the drill branch** on GitHub and locally (`git switch main`, `git branch -D drill/<name>`) and unset `RESPONDER_BASE_BRANCH`.
+3. **Set up and run the stack from the drill branch**, following the recorded run's step list, [`_docs/drill-video-steps.md` at the `v1.0.0` tag](https://github.com/andrew-chung-au/vuln-triage/blob/v1.0.0/_docs/drill-video-steps.md), with these changes:
+   - **A2:** stay on `drill/<name>`. Skip the check that stops unless you are on the branch the recorded run used.
+   - **A9 and A11:** write `.env` (with `VT_DEMO_DEFECT=notify_no_fix`) and the Compose override file as listed. `compose.telemetry.yaml` sets `VT_FEEDS=fixtures` and `DEPLOYMENT_ENVIRONMENT=test` for the backend.
+   - **A18:** build the images on the drill branch, so the backend carries the defect.
+4. **Point the real responder at the drill branch.** In the responder start script (A13), add `export RESPONDER_BASE_BRANCH=drill/<name>` next to `RESPONDER_MODE=real`. Keep A13's `unset DEPLOYMENT_ENVIRONMENT`, because real mode refuses `test`. The responder then clones `drill/<name>` and opens its pull request from `responder/<fingerprint>` into `drill/<name>`. It refuses to start for any value other than `main` or `drill/<1-40 lowercase letters, digits, hyphens>`. It never pushes to its base branch or to `main`, and never merges.
+5. **Register the failing asset and watch the loop** (B4 to B21): metric 1, one alert, then a responder pull request into `drill/<name>`. CI runs on that pull request.
+6. **Review and merge the pull request into `drill/<name>`**, never into `main`. Nothing deploys, because the deploy workflow runs only on `main`, so B22's deploy note does not apply. Then `git pull --ff-only` on `drill/<name>` and rebuild the backend from it with the switch still on: `docker compose up -d --build --force-recreate --no-deps --wait backend`. This differs from the recorded run, which cleared the alert by turning the switch off (B23, B24). With the switch on, the owner mail (B25) and the resolved alert (B26, B27) show that the merged fix, not the switch, cleared it.
+7. **Clean up.** Delete `drill/<name>` and `responder/<fingerprint>` on GitHub. Locally, run `git switch main` and `git branch -D drill/<name>`. Unset `RESPONDER_BASE_BRANCH`, and run A15's `down --volumes` for the drill stack.
 
 Two checks keep the patches current. `tests/test_drill_patch.py` (`make test`) fails if either patch stops applying to `main`. `tests/test_drill_plant.py` runs `make drill-plant`'s script in a throwaway repository.
