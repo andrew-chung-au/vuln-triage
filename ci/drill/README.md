@@ -4,7 +4,7 @@
 
 `main` never carries the defect. It is applied only to a copy:
 
-- **The Compose stub loop.** `make test-compose JOB=responder`, which runs in the `responder` workflow. `ci/test-compose.sh` copies `backend/` to `.scratch/drill-backend/`, applies the patch there, and builds the stack's backend image from that copy (`VT_DRILL_BACKEND_CONTEXT` in `compose.responder.yaml`). Your working tree is not changed.
+- **The Compose stub loop.** `make test-compose JOB=responder`, which runs in the `responder` workflow (start it with `make responder-ci BRANCH=<branch>`; the workflow is kept disabled between runs). `ci/test-compose.sh` copies `backend/` to `.scratch/drill-backend/`, applies the patch there, and builds the stack's backend image from that copy (`VT_DRILL_BACKEND_CONTEXT` in `compose.responder.yaml`). Your working tree is not changed.
 - **A drill with the real agent:** see #314.
 
 `tests/test_drill_patch.py` (`make test`) checks two things:
