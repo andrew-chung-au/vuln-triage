@@ -35,6 +35,7 @@ import subprocess
 import pytest
 
 from compose_alert import (
+    _compose_base,
     clear_seed,
     mailhog_reset,
     seed_overdue_job,
@@ -59,8 +60,6 @@ from compose_telemetry import _poll
 
 pytestmark = pytest.mark.compose
 
-_PROJECT = os.environ.get("VT_COMPOSE_PROJECT", "vt-responder")
-
 # How long past creation the firing job is backdated: just past the backend's
 # 30-minute W (as tests/test_compose_alert.py), and `claimed` so the delivery
 # worker never picks it up and flips it to `sent` before the gauge reads 1.
@@ -75,8 +74,11 @@ def _run_backend(deployment_environment: str) -> subprocess.CompletedProcess[str
 
     ``--no-deps`` keeps the db out of it (the refusal happens at import, before
     any database use); ``-e`` overrides are per-run so no compose file changes.
-    ``--build`` rebuilds the image first so a stale one is not tested. The command
-    imports the app exactly as uvicorn does.
+    ``--build`` rebuilds the image first so a stale one is not tested. It uses the
+    stack's own file list (``_compose_base``): with ``compose.yaml`` alone the
+    rebuild replaced the stack's backend image, built from the drill copy, with
+    one from ``./backend`` (#315). The command imports the app exactly as uvicorn
+    does.
 
     VERIFY: ``docker compose run --build`` is accepted by the Compose version in
     CI (the flag was added to ``run`` in Compose v2; if the version rejects it,
@@ -84,7 +86,7 @@ def _run_backend(deployment_environment: str) -> subprocess.CompletedProcess[str
     """
     return subprocess.run(
         [
-            "docker", "compose", "-p", _PROJECT, "-f", "compose.yaml",
+            *_compose_base(),
             "run", "--build", "--rm", "--no-deps",
             "-e", "VT_DEMO_DEFECT=notify_no_fix",
             "-e", f"DEPLOYMENT_ENVIRONMENT={deployment_environment}",
