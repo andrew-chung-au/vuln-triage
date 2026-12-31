@@ -431,3 +431,19 @@ responder-ci: ## Enable the responder workflow, run it once on a branch, wait, d
 	$(if $(filter -%,$(RESPONDER_CI_BRANCH)),$(error BRANCH must not start with '-': got '$(value BRANCH)'))
 	$(if $(findstring ..,$(RESPONDER_CI_BRANCH)),$(error BRANCH must not contain '..': got '$(value BRANCH)'))
 	@BRANCH="$(RESPONDER_CI_BRANCH)" bash ci/responder-ci-run.sh
+
+# The on-call drill (#314): a throwaway drill/<NAME> branch from main with the planted
+# defect committed. NAME is 1-40 lowercase letters, digits or hyphens (the form the
+# responder's RESPONDER_BASE_BRANCH accepts), checked here before any shell runs and
+# again by the script. Nothing is pushed.
+DRILL_NAME = $(value NAME)
+DRILL_NAME_CHARS = a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 8 9 -
+DRILL_NAME_CHARS_LEFT = $(call strip_allowed,$(DRILL_NAME_CHARS),$(value NAME))
+
+.PHONY: drill-plant
+
+drill-plant: ## Make a drill/<NAME> branch from main with the planted defect (not pushed): make drill-plant NAME=<name>
+	$(if $(DRILL_NAME),,$(error Usage: make drill-plant NAME=<name>))
+	$(if $(DRILL_NAME_CHARS_LEFT),$(error NAME may use only lowercase letters, digits and '-'; got '$(value NAME)'))
+	$(if $(filter -%,$(DRILL_NAME)),$(error NAME must not start with '-': got '$(value NAME)'))
+	@bash ci/drill/plant.sh "$(DRILL_NAME)"
