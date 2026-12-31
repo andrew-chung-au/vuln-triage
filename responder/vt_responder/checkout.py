@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, Protocol
 
+from .config import DEFAULT_BASE_BRANCH, ConfigError, check_base_branch
 from .envscrub import minimal_env
 
 
@@ -68,7 +69,12 @@ def git_auth_env(token: str) -> dict[str, str]:
 class SubprocessGit:
     """Real clone of ``https://github.com/<repo>.git``; not exercised by tests."""
 
-    def __init__(self, repo: str, token: str) -> None:
+    def __init__(self, repo: str, token: str, branch: str = DEFAULT_BASE_BRANCH) -> None:
+        try:
+            # The base branch to clone: main, or a drill branch (#314). Validated, so it can never be a flag.
+            self._branch = check_base_branch(branch)
+        except ConfigError:
+            raise ValueError("unsafe base branch") from None
         self._url = f"https://github.com/{repo}.git"
         self._token = token
 
@@ -87,7 +93,7 @@ class SubprocessGit:
         return done.stdout
 
     def clone(self, dest: Path) -> None:
-        self._run(["clone", "--depth", "1", "--", self._url, str(dest)])
+        self._run(["clone", "--depth", "1", "--branch", self._branch, "--", self._url, str(dest)])
 
     def is_clean(self, dest: Path) -> bool:
         return self._run(["status", "--porcelain"], cwd=dest).strip() == ""

@@ -248,7 +248,7 @@ def create_app(settings: Settings, *, api: ResponderApi | None = None, git: Fake
                 extra["publisher"] = GitPublisher(
                     publish_git or SubprocessPublishGit(settings.repo, settings.github_token), branch_client,
                     secrets=[settings.api_token, settings.webhook_secret, settings.github_token],
-                    max_commits=settings.max_commits)
+                    max_commits=settings.max_commits, base_branch=settings.base_branch)
         else:
             def default_session(model, ctx):
                 return build_default_session(model, ctx, api_key=settings.anthropic_api_key,
@@ -257,8 +257,9 @@ def create_app(settings: Settings, *, api: ResponderApi | None = None, git: Fake
 
         runner = RealRunner(
             api, log, settings.model, make_session or default_session,
-            git=checkout_git or SubprocessGit(settings.repo, settings.github_token),
+            git=checkout_git or SubprocessGit(settings.repo, settings.github_token, branch=settings.base_branch),
             branches=branch_client, **extra,
+            base_branch=settings.base_branch,
             max_turns=settings.max_turns, timeout_seconds=settings.run_timeout_seconds,
             repo=settings.repo,
             # The real install runs only with the real git seam; an injected (fake) checkout

@@ -35,13 +35,12 @@ from pathlib import Path
 from typing import Iterable, Protocol
 
 from .checkout import git_auth_env
-from .config import DEFAULT_MAX_COMMITS
+from .config import DEFAULT_BASE_BRANCH, DEFAULT_MAX_COMMITS, ConfigError, check_base_branch
 from .envscrub import minimal_env, redact
 from .policy import BRANCH_PREFIX, ToolPolicy
 
 MAX_FILES = 40
 MAX_SUMMARY_CHARS = 300
-BASE_BRANCH = "main"
 MAX_PATH_CHARS = 200
 _SAFE_PATH = re.compile(r"[A-Za-z0-9._/+=,~-]+", re.ASCII)
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -151,7 +150,13 @@ def compose_pull_request(fingerprint: str, finding_id: str | None, files: list[s
 
 class GitPublisher:
     def __init__(self, git: PublishGit, pulls: PullRequestClient, *, secrets: Iterable[str] = (),
-                 max_commits: int = DEFAULT_MAX_COMMITS) -> None:
+                 max_commits: int = DEFAULT_MAX_COMMITS, base_branch: str = DEFAULT_BASE_BRANCH) -> None:
+        try:
+            # The branch the pull request goes into: main, or a drill branch (#314). The push is
+            # still only responder/<fingerprint>; a person merges into the base.
+            self._base = check_base_branch(base_branch)
+        except ConfigError:
+            raise ValueError("unsafe base branch") from None
         self._git = git
         self._pulls = pulls
         self._secrets = tuple(s for s in secrets if s)
@@ -196,7 +201,7 @@ class GitPublisher:
         except Exception:  # noqa: BLE001 - git's stderr may echo a URL; not carried
             raise PublishError("push_failed") from None
         try:
-            return self._pulls.create_pull_request(branch, BASE_BRANCH, title, body)
+            return self._pulls.create_pull_request(branch, self._base, title, body)
         except Exception:  # noqa: BLE001
             raise PublishError("pull_request_create_failed") from None
 

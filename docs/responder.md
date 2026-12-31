@@ -79,5 +79,27 @@ The recorded run: **[VulnTriage Demo Responder](https://youtu.be/B4OvaHqAeyI)** 
 **How to read this evidence honestly.**
 
 - It is a scripted drill. The agent is told in its prompt that the code behind `VT_DEMO_DEFECT` is a deliberately planted defect and that fixing it is its task. Without that sentence an earlier live run escalated, because the defect looked deliberate. So the agent fixes a bug it was told was planted; it still has to find it, reproduce it, add a test and stay within every other rule.
-- The planted defect has since been removed from `main` by the responder's own pull request (#265). It is kept as a patch, [`ci/drill/notify_no_fix.patch`](../ci/drill/README.md), that puts the same check back. The Compose `responder` workflow builds its backend from a copy of `backend/` with that patch applied, so the stub loop (`P-DEMO-BE`) still runs end to end; it passed in CI on 31 December 2026 (#315). The workflow is kept disabled between runs; `make responder-ci BRANCH=<branch>` enables it, runs it once and disables it again. The stub proves the wiring only; the agent's fix is evidenced by the recorded run above.
+- The planted defect has since been removed from `main` by the responder's own pull request (#265). It is kept as a patch, [`ci/drill/notify_no_fix.patch`](../ci/drill/README.md), that puts the same check back. The Compose `responder` workflow builds its backend from a copy of `backend/` with that patch applied, so the stub loop (`P-DEMO-BE`) still runs end to end; it passed in CI on 31 December 2026 (#315). The workflow is kept disabled between runs; `make responder-ci BRANCH=<branch>` enables it, runs it once and disables it again. The stub proves the wiring only; the agent's fix is evidenced by the recorded run above. To run the real agent again, see [Run the drill again](#run-the-drill-again) (#314).
 - Details of the real CLI that the run did not confirm remain unverified: how a plan usage limit surfaces (exit code and JSON), whether `Write` falls under `Edit` path rules, whether a Bash call refused by `dontAsk` is listed in `permission_denials`, and how a real tab in a command is matched. The live run measured one relevant behaviour: the CLI reads a control-whitespace character inside a rule *pattern* as a plain space, which made an early commit rule deny every commit with a space in its message. Those patterns were removed and the model corrected.
+
+## Run the drill again
+
+The live run fixed the planted defect on `main`, so a new run needs a branch that carries it. `main` never does. The run is operator-run: it uses your own Claude login and a GitHub token, and you review and merge.
+
+1. **Plant.** On a clean, up-to-date `main` (the script refuses any other branch), run `make drill-plant NAME=<name>`, for example `NAME=notify-2027-01`. It creates `drill/<name>` from `main` with one commit:
+   - the planted check, from [`ci/drill/notify_no_fix.patch`](../ci/drill/README.md);
+   - the tests that assert the planted failure, from `ci/drill/notify_no_fix-tests.patch`;
+   - `tests/test_drill_patch.py` and `tests/test_drill_plant.py` removed, because they check `main`'s state.
+
+   It does not push.
+2. **Push the drill branch:** `git push -u origin drill/<name>`.
+3. **Set up and run the stack from the drill branch**, following the recorded run's step list, [`_docs/drill-video-steps.md` at the `v1.0.0` tag](https://github.com/andrew-chung-au/vuln-triage/blob/v1.0.0/_docs/drill-video-steps.md), with these changes:
+   - **A2:** stay on `drill/<name>`. Skip the check that stops unless you are on the branch the recorded run used.
+   - **A9 and A11:** write `.env` (with `VT_DEMO_DEFECT=notify_no_fix`) and the Compose override file as listed. `compose.telemetry.yaml` sets `VT_FEEDS=fixtures` and `DEPLOYMENT_ENVIRONMENT=test` for the backend.
+   - **A18:** build the images on the drill branch, so the backend carries the defect.
+4. **Point the real responder at the drill branch.** In the responder start script (A13), add `export RESPONDER_BASE_BRANCH=drill/<name>` next to `RESPONDER_MODE=real`. Keep A13's `unset DEPLOYMENT_ENVIRONMENT`, because real mode refuses `test`. The responder then clones `drill/<name>` and opens its pull request from `responder/<fingerprint>` into `drill/<name>`. It refuses to start for any value other than `main` or `drill/<1-40 lowercase letters, digits, hyphens>`. It never pushes to its base branch or to `main`, and never merges.
+5. **Register the failing asset and watch the loop** (B4 to B21): metric 1, one alert, then a responder pull request into `drill/<name>`. CI runs on that pull request.
+6. **Review and merge the pull request into `drill/<name>`**, never into `main`. Nothing deploys, because the deploy workflow runs only on `main`, so B22's deploy note does not apply. Then `git pull --ff-only` on `drill/<name>` and rebuild the backend from it with the switch still on: `docker compose up -d --build --force-recreate --no-deps --wait backend`. This differs from the recorded run, which cleared the alert by turning the switch off (B23, B24). With the switch on, the owner mail (B25) and the resolved alert (B26, B27) show that the merged fix, not the switch, cleared it.
+7. **Clean up.** Delete `drill/<name>` and `responder/<fingerprint>` on GitHub. Locally, run `git switch main` and `git branch -D drill/<name>`. Unset `RESPONDER_BASE_BRANCH`, and run A15's `down --volumes` for the drill stack.
+
+Two checks keep the patches current. `tests/test_drill_patch.py` (`make test`) fails if either patch stops applying to `main`. `tests/test_drill_plant.py` runs `make drill-plant`'s script in a throwaway repository.

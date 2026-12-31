@@ -39,10 +39,23 @@ DEFAULT_MAX_FAILED_RUNS = 3  # consecutive failed runs per fingerprint before it
 DEFAULT_MAX_CONCURRENT_RUNS = 1  # real agent runs in flight at once, per process
 DEFAULT_MAX_QUEUED_RUNS = 10  # accepted alerts that may wait behind the running ones
 _REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
+# The branch the responder clones and opens its pull request into (#314). ``main``, or a throwaway
+# drill branch made by ``make drill-plant``: ``drill/`` and 1 to 40 lowercase letters, digits or
+# hyphens, not starting with a hyphen. Nothing else, so no ref, flag or path can be named.
+DEFAULT_BASE_BRANCH = "main"
+_DRILL_BRANCH = re.compile(r"drill/[a-z0-9][a-z0-9-]{0,39}", re.ASCII)
 
 
 class ConfigError(RuntimeError):
     """The responder refuses to start with this configuration."""
+
+
+def check_base_branch(value: str) -> str:
+    """``value`` if it is ``main`` or ``drill/<safe name>``, else ``ConfigError``."""
+    if value == DEFAULT_BASE_BRANCH or _DRILL_BRANCH.fullmatch(value):
+        return value
+    raise ConfigError("RESPONDER_BASE_BRANCH must be 'main' or 'drill/<name>' "
+                      "(lowercase letters, digits and hyphens, at most 40)")
 
 
 def _truthy(value: str | None) -> bool:
@@ -89,6 +102,7 @@ class Settings:
     max_budget_usd: float = DEFAULT_MAX_BUDGET_USD
     runtime: str = DEFAULT_RUNTIME
     max_commits: int = DEFAULT_MAX_COMMITS
+    base_branch: str = DEFAULT_BASE_BRANCH
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
@@ -117,6 +131,8 @@ class Settings:
         runtime = env.get("RESPONDER_RUNTIME", "").strip() or DEFAULT_RUNTIME
         if runtime not in RUNTIMES:
             raise ConfigError("RESPONDER_RUNTIME must be 'cli' or 'sdk' (or empty for the default)")
+        # Unset or empty is main. Not stripped: a value with spaces is refused, not repaired.
+        base_branch = check_base_branch(env.get("RESPONDER_BASE_BRANCH", "") or DEFAULT_BASE_BRANCH)
         api_key = github_token = repo = ""
         max_commits = DEFAULT_MAX_COMMITS
         max_turns, timeout = DEFAULT_MAX_TURNS, DEFAULT_RUN_TIMEOUT_SECONDS
@@ -199,4 +215,5 @@ class Settings:
             max_budget_usd=max_budget,
             runtime=runtime,
             max_commits=max_commits,
+            base_branch=base_branch,
         )

@@ -5,10 +5,13 @@
 `main` never carries the defect. It is applied only to a copy:
 
 - **The Compose stub loop.** `make test-compose JOB=responder`, which runs in the `responder` workflow (start it with `make responder-ci BRANCH=<branch>`; the workflow is kept disabled between runs). `ci/test-compose.sh` copies `backend/` to `.scratch/drill-backend/`, applies the patch there, and builds the stack's backend image from that copy (`VT_DRILL_BACKEND_CONTEXT` in `compose.responder.yaml`). Your working tree is not changed.
-- **A drill with the real agent:** see #314.
+- **A drill with the real agent.** `make drill-plant NAME=<name>` (`plant.sh`) creates a throwaway `drill/<name>` branch from `main`. It applies this patch and `notify_no_fix-tests.patch`, which puts back the tests PR #265 changed so they assert the planted failure again, and removes `tests/test_drill_patch.py` and `tests/test_drill_plant.py`, which check `main`'s state. The responder works against that branch with `RESPONDER_BASE_BRANCH=drill/<name>`. Steps: [docs/responder.md, "Run the drill again"](../../docs/responder.md#run-the-drill-again) (#314).
 
-`tests/test_drill_patch.py` (`make test`) checks two things:
+`tests/test_drill_patch.py` (`make test`) checks three things:
 - the patch still applies to the current `message.py`;
-- with the patch applied, a no-fixed-version finding fails to format only while the setting is on.
+- with the patch applied, a no-fixed-version finding fails to format only while the setting is on;
+- `notify_no_fix-tests.patch` still applies to the current tests.
 
-If `message.py` changes so that the patch no longer applies, that test fails. Regenerate the patch against the new code. It must still restore the same check.
+`tests/test_drill_plant.py` runs `plant.sh` in a throwaway repository.
+
+If `message.py` or those tests change so that a patch no longer applies, the test fails. Regenerate the patch against the new code; it must still restore the same check and the same tests.

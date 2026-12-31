@@ -1,0 +1,97 @@
+diff --git a/tests/test_demo_defect.py b/tests/test_demo_defect.py
+--- a/tests/test_demo_defect.py
++++ b/tests/test_demo_defect.py
+@@ -21,7 +21,7 @@ from vulntriage.ingest.settings import (
+     get_demo_defect,
+     require_demo_defect_allowed,
+ )
+-from vulntriage.mail.message import build_message
++from vulntriage.mail.message import DemoDefectError, build_message
+
+ pytestmark = pytest.mark.unit
+
+@@ -110,10 +110,11 @@ def test_p_prod_refusal_process_exits_non_zero_and_logs(env: str | None) -> None
+     assert "VT_DEMO_DEFECT" in result.stderr
+
+
+-def test_formatter_handles_no_fix_with_defect_on(monkeypatch) -> None:  # type: ignore[no-untyped-def]
++def test_formatter_fails_only_for_no_fix_with_defect_on(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+     kwargs = dict(sender="s@x.example", recipient="r@x.example", finding_id="1", tier="P1")
+     monkeypatch.setenv("VT_DEMO_DEFECT", "notify_no_fix")
+-    assert "Fixed version: none" in build_message(**kwargs, fixed_version=None).body
+-    assert build_message(**kwargs, fixed_version="1.2.3").body
++    with pytest.raises(DemoDefectError):
++        build_message(**kwargs, fixed_version=None)
++    assert build_message(**kwargs, fixed_version="1.2.3").body  # fixed version still formats
+     monkeypatch.delenv("VT_DEMO_DEFECT")
+     assert "Fixed version: none" in build_message(**kwargs, fixed_version=None).body
+diff --git a/tests/test_notifications.py b/tests/test_notifications.py
+--- a/tests/test_notifications.py
++++ b/tests/test_notifications.py
+@@ -692,18 +692,28 @@ def _set_fixed_version(factory: sessionmaker[Session], value: str | None) -> Non
+         session.commit()
+
+
+-def test_demo_defect_no_fix_finding_still_delivers_with_defect_on(
+-    factory, monkeypatch
++def test_demo_defect_no_fix_finding_fails_sends_nothing_and_logs_no_advisory_text(
++    factory, monkeypatch, captured_logs
+ ) -> None:  # type: ignore[no-untyped-def]
+     _seed_p1_asset(factory)
++    _taint_advisory(factory)
+     _set_fixed_version(factory, None)
+     monkeypatch.setenv("VT_DEMO_DEFECT", "notify_no_fix")
+     monkeypatch.setenv("DEPLOYMENT_ENVIRONMENT", "dev")
+
+     sink = RecordingTransport(VERIFIED_SENDER)
+-    assert _worker(factory, sink).deliver_pending() == 1
+-    assert "Fixed version: none" in sink.sent[0].body
+-    assert _only_job(factory).state == NotificationState.SENT.value
++    sent = _worker(factory, sink).deliver_pending()
++
++    assert sent == 0
++    assert sink.sent == []  # nothing is sent
++    job = _only_job(factory)
++    assert job.state == NotificationState.FAILED.value
++    assert job.last_error_code == "format_failed"
++    logs = _deliver_logs(captured_logs())
++    assert len(logs) == 1
++    attrs = dict(logs[0].attributes or {})
++    assert attrs.get("vt.outcome") == "failed" and attrs.get("vt.error.code") == "format_failed"
++    assert "SECRETADVISORYTEXT" not in repr(logs[0].body) + repr(attrs)
+
+
+ def test_demo_defect_finding_with_fixed_version_still_delivers(
+diff --git a/tests/test_notify_no_fixed_version.py b/tests/test_notify_no_fixed_version.py
+deleted file mode 100644
+--- a/tests/test_notify_no_fixed_version.py
++++ /dev/null
+@@ -1,28 +0,0 @@
+-"""A finding with no fixed version still formats an owner notification, even
+-with the demo switch on (alert US-14)."""
+-
+-from __future__ import annotations
+-
+-import pytest
+-
+-from vulntriage.mail.message import build_message
+-
+-
+-@pytest.mark.parametrize("defect", ["notify_no_fix", None])
+-def test_no_fixed_version_formats_the_notification(monkeypatch, defect: str | None) -> None:  # type: ignore[no-untyped-def]
+-    if defect is None:
+-        monkeypatch.delenv("VT_DEMO_DEFECT", raising=False)
+-    else:
+-        monkeypatch.setenv("VT_DEMO_DEFECT", defect)
+-        monkeypatch.setenv("DEPLOYMENT_ENVIRONMENT", "dev")
+-
+-    message = build_message(
+-        sender="s@x.example",
+-        recipient="r@x.example",
+-        finding_id="1",
+-        tier="P1",
+-        package="pkg",
+-        fixed_version=None,
+-    )
+-
+-    assert "Fixed version: none" in message.body

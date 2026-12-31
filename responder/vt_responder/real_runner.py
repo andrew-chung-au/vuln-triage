@@ -46,7 +46,8 @@ from typing import Any, Callable, Mapping, Protocol, Sequence
 from .actlog import ActionLog
 from .api_client import ApiError, ResponderApi
 from .checkout import CheckoutError, CheckoutGit, fresh_checkout
-from .config import DEFAULT_MAX_BUDGET_USD, DEFAULT_MAX_TURNS, DEFAULT_RUN_TIMEOUT_SECONDS
+from .config import (DEFAULT_BASE_BRANCH, DEFAULT_MAX_BUDGET_USD, DEFAULT_MAX_TURNS,
+                     DEFAULT_RUN_TIMEOUT_SECONDS)
 from .envscrub import redact
 from .github_client import BranchClient
 from .installer import InstallError, Installer
@@ -156,8 +157,11 @@ class RealRunner:
                  max_budget_usd: float = DEFAULT_MAX_BUDGET_USD,
                  kill_agent: Callable[[str], Any] = kill_marked_processes,
                  publisher: GitPublisher | None = None, system_prompt: str = SYSTEM_PROMPT,
-                 task_builder: Callable[[str, str | None], str] = build_task) -> None:
+                 task_builder: Callable[[str, str | None], str] = build_task,
+                 base_branch: str = DEFAULT_BASE_BRANCH) -> None:
         self._api = api
+        # The agent's policy allows a pull request into this branch only (#314); ToolPolicy validates it.
+        self._base_branch = base_branch
         # CLI runtime (#260): with a publisher, a session may report ``fixed`` (committed locally);
         # the runner then checks the commits, pushes and opens the pull request itself.
         self._publisher = publisher
@@ -308,7 +312,7 @@ class RealRunner:
                 # The cloned head and .git/config, recorded before the agent can touch either (#260).
                 snapshot = (self._publisher.snapshot(path)
                             if path is not None and self._publisher is not None else None)
-                policy = ToolPolicy(path, fingerprint) if path is not None else None
+                policy = ToolPolicy(path, fingerprint, self._base_branch) if path is not None else None
                 ctx = RunContext(fingerprint, path, policy, self._log, self._max_turns, remaining,
                                  run_marker=marker, max_budget_usd=self._budget)
                 session = self._make_session(self._model, ctx)
