@@ -76,12 +76,15 @@ _CI_LOG_FILE = os.path.join(_REPO_ROOT, ".scratch", "compose-logs-vt-responder.t
 
 
 def _save_backend_log() -> None:
-    """In CI, append the backend container's log before it is recreated (#315).
+    """In the CI responder job, append the backend's log before a recreate (#315).
 
     Recreating the container discards its log, so without this a failed run keeps
-    only the last backend's log. Diagnostic only: it never fails the case.
+    only the last backend's log. ``ci/test-compose.sh`` sets
+    ``VT_SAVE_BACKEND_LOGS=1`` in CI only, so ``make test`` (and its offline
+    checks of ``recreate_backend``) never runs it. Diagnostic only: it never
+    fails the case.
     """
-    if not os.environ.get("CI"):
+    if os.environ.get("VT_SAVE_BACKEND_LOGS") != "1":
         return
     proc = _docker(["logs", "--no-color", "--timestamps", "backend"])
     try:

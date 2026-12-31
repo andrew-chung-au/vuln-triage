@@ -259,6 +259,11 @@ run_responder() {
     return 1
   }
   export VT_DRILL_BACKEND_CONTEXT="./$drill"
+  # In CI, keep the log of each backend container a case recreates; cleanup()
+  # appends the stack's logs to the same uploaded file (tests/compose_responder.py).
+  if [ -n "${CI:-}" ]; then
+    export VT_SAVE_BACKEND_LOGS=1
+  fi
   echo "== [responder] the backend image is built from $drill (drill defect applied) =="
 
   echo "== [responder] starting the app + observability + responder stack (project $PROJECT) =="

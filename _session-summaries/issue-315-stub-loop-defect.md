@@ -70,6 +70,7 @@ These come from the Engineer comment on #315. The QA comment says none.
 ## Interruptions
 
 - Run 1's wrapper was started in the background and killed when its shell call ended, so its exit trap did not disable the workflow. It was disabled by hand. Runs 2 to 4 ran in the foreground.
+- **CI-only failure:** the first push of the summary failed the `unit` and `verify` jobs. The log capture keyed on `CI`, so in CI the offline `recreate_backend` checks in `tests/test_compose_demo_be_static.py` saw an extra subprocess call. `make verify` without `CI` had not caught it. The capture now keys on `VT_SAVE_BACKEND_LOGS=1`, which `ci/test-compose.sh` sets in CI only. `make verify … CI=1` passes. In the responder job the behaviour is unchanged, so run 52897333073 still stands.
 
 ## Unrelated problems noticed but not fixed
 
