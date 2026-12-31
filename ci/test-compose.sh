@@ -85,7 +85,9 @@ cleanup() {
   # logs) is removed; the workflow uploads .scratch/compose-logs-*.txt on failure.
   if [ "$rc" -ne 0 ] && [ -n "${CI:-}" ]; then
     mkdir -p .scratch
-    "${COMPOSE[@]}" logs --no-color --timestamps >".scratch/compose-logs-${PROJECT}.txt" 2>&1 || true
+    # Append: the responder cases may already have saved the logs of backend
+    # containers they recreated (tests/compose_responder.py, #315).
+    "${COMPOSE[@]}" logs --no-color --timestamps >>".scratch/compose-logs-${PROJECT}.txt" 2>&1 || true
   fi
   "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
   # The responder job's patched copy of backend/ (#315); absent for other jobs.
