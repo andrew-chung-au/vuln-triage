@@ -274,7 +274,7 @@ run_responder() {
   # exported at the top of this script). seed_user uses the responder COMPOSE array.
   seed_user || return 1
 
-  echo "== [responder] running the responder wiring cases, then P-DEMO-BE (about 8 to 10 minutes per take) =="
+  echo "== [responder] running the responder wiring cases, then P-DEMO-BE (about 7 and 10 minutes for its two takes in CI) =="
   # One pytest run, files in order: the wiring cases first, then the long loop.
   backend/.venv/bin/pytest -c backend/pyproject.toml -s -m compose \
     tests/test_compose_responder.py tests/test_compose_demo_be.py
