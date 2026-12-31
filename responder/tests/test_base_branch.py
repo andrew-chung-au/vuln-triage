@@ -82,6 +82,10 @@ def test_the_policy_allows_a_pull_request_only_into_its_base_branch(tmp_path: Pa
     assert drill.check_command(_gh(DRILL)).allowed
     for other in ("main", "drill/other", "master"):
         assert not drill.check_command(_gh(other)).allowed, other
+    # Without --base, gh would target the default branch (main): refused on a drill base.
+    no_base = "gh pr create --title Fix --head responder/fp1"
+    assert default.check_command(no_base).allowed
+    assert not drill.check_command(no_base).allowed
 
 
 def test_the_policy_never_allows_a_push_to_the_base_branch_or_main(tmp_path: Path):

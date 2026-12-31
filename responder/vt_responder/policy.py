@@ -29,6 +29,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .config import DEFAULT_BASE_BRANCH, ConfigError, check_base_branch
+
 SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 BRANCH_PREFIX = "responder/"
 
@@ -115,9 +117,13 @@ def resolve_in_checkout(checkout: Path, raw: str) -> Path | None:
 
 
 class ToolPolicy:
-    def __init__(self, checkout: Path, fingerprint: str) -> None:
+    def __init__(self, checkout: Path, fingerprint: str, base_branch: str = DEFAULT_BASE_BRANCH) -> None:
         if not SAFE_ID.fullmatch(fingerprint):
             raise ValueError("unsafe fingerprint")
+        try:
+            self.base_branch = check_base_branch(base_branch)  # the PR's only allowed base (#314)
+        except ConfigError:
+            raise ValueError("unsafe base branch") from None
         self._root = Path(os.path.realpath(checkout))
         self.branch = BRANCH_PREFIX + fingerprint
 
@@ -255,14 +261,20 @@ class ToolPolicy:
         if ref == self.branch:
             return Decision.ok()
         targets = {ref, ref.rsplit(":", 1)[-1]}
-        if any(t.removeprefix("refs/heads/") in ("main", "master") for t in targets):
+        names = {t.removeprefix("refs/heads/") for t in targets}
+        if names & {"main", "master"}:
             return Decision.deny("push_main")
+        if self.base_branch in names:
+            return Decision.deny("push_base")  # the drill branch is merged into by a person, never pushed (#314)
         return Decision.deny("push_other_branch")
 
     def _check_gh(self, args: list[str]) -> Decision:
         if args[:2] != ["pr", "create"]:
             return Decision.deny("command_not_allowed")
         rest = args[2:]
+        if self.base_branch != DEFAULT_BASE_BRANCH and "--base" not in rest:
+            # Without --base, gh targets the repository's default branch (main), not the drill branch.
+            return Decision.deny("command_not_allowed")
         i = 0
         while i < len(rest):
             flag = rest[i]
@@ -273,7 +285,7 @@ class ToolPolicy:
                 value = rest[i + 1]
                 if flag == "--head" and value != self.branch:
                     return Decision.deny("push_other_branch")
-                if flag == "--base" and value != "main":
+                if flag == "--base" and value != self.base_branch:
                     return Decision.deny("command_not_allowed")
                 i += 2
                 continue

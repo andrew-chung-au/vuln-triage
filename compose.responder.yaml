@@ -54,6 +54,8 @@ services:
     environment:
       PYTHONPATH: /responder
       RESPONDER_MODE: ${RESPONDER_MODE:-}
+      # main unless set; only main or drill/<name> starts (#314).
+      RESPONDER_BASE_BRANCH: ${RESPONDER_BASE_BRANCH:-}
       RESPONDER_WEBHOOK_SECRET: ${VT_RESPONDER_WEBHOOK_TOKEN:?set VT_RESPONDER_WEBHOOK_TOKEN}
       RESPONDER_API_TOKEN: ${RESPONDER_API_TOKEN:-}
       RESPONDER_API_URL: http://backend:8000
